@@ -17,9 +17,11 @@
 ## Ветки
 
 - `main` — стабильная ветка. Прямые push запрещены (см. «Защита main»).
-- Рабочие ветки: `<type>/<kebab-case-name>`, где `type` — один из
-  `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`.
-  Примеры: `feat/redirect-get`, `fix/unlock-rate-limit`, `docs/project-rules`.
+- Рабочие ветки называются по issue: `<type>/issue<N>-<kebab-case-name>`,
+  где `type` — один из `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`,
+  а `N` — номер issue. Примеры: `feat/issue2-base`, `ci/issue3-pipeline`.
+- Ветка без issue допустима только для мелких правок вне плана:
+  `<type>/<kebab-case-name>`.
 - Одна ветка — одна задача. После слияния ветка удаляется.
 
 ## Коммиты
@@ -91,7 +93,7 @@ SemVer, теги `vX.Y.Z`. По примеру auth-репозитория пл�
 - Ошибки обрабатываются явно и оборачиваются с контекстом (`fmt.Errorf("...: %w", err)`).
 - У каждого внешнего вызова (Link Service, RabbitMQ, Redis) есть таймаут через `context`.
 - Конфигурация — только из переменных окружения; все переменные описаны
-  в `.env.example` с безопасными примерами.
+  в `.env.example` и [docs/configuration.md](docs/configuration.md).
 - Логи — структурированные JSON (`log/slog`) в stdout.
 
 ## Безопасность
