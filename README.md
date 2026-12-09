@@ -50,6 +50,7 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:de
 | [docs/requirements.md](docs/requirements.md) | Требования ТЗ v2.1 к Redirect Service |
 | [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints |
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
+| [docs/ci.md](docs/ci.md) | CI и обязательные проверки |
 | [docs/design.md](docs/design.md) | Черновик поведения, служебных путей и конфигурации |
 | [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Черновик контракта Redirect ↔ Link |
 | [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Черновик формата события RabbitMQ |

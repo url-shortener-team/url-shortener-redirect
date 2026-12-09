@@ -1,0 +1,30 @@
+name: PR title
+
+# Separate workflow: title edits must not cancel or skip the main CI run.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate Conventional Commits title
+        # The title is read from the event file, never interpolated into the script.
+        run: |
+          title=$(jq -r '.pull_request.title' "$GITHUB_EVENT_PATH")
+          pattern='^(feat|fix|perf|refactor|chore|docs|test|ci|build|style)(\([a-z0-9-]+\))?!?: [^ .](.*[^.])?$'
+          if [[ "$title" =~ $pattern ]]; then
+            echo "PR title is valid."
+          else
+            echo "::error::PR title must match 'type(scope)!: description' (see CONTRIBUTING.md). Allowed types: feat, fix, perf, refactor, chore, docs, test, ci, build, style. No trailing period."
+            exit 1
+          fi

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -126,8 +127,8 @@ func withRecover(logger *slog.Logger, next http.Handler) http.Handler {
 			if v == nil {
 				return
 			}
-			if v == http.ErrAbortHandler {
-				panic(v)
+			if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				panic(v) // let net/http abort the response silently
 			}
 			logger.LogAttrs(r.Context(), slog.LevelError, "panic recovered",
 				slog.String("request_id", RequestIDFromContext(r.Context())),
