@@ -17,8 +17,29 @@
 
 ## Статус
 
-Код сервиса ещё не написан. В репозитории есть правила работы и черновики
-межсервисных контрактов. Инструкции по запуску появятся вместе с кодом.
+Готов каркас: HTTP-сервер, конфигурация из окружения, JSON-логи,
+`GET /_/health`, Docker-образ. Редиректы, форма пароля и события RabbitMQ —
+в работе (см. доску).
+
+## Быстрый старт
+
+Локально (Go 1.27+):
+
+```bash
+go run ./cmd/redirect
+curl http://localhost:8080/_/health   # {"status":"ok"}
+```
+
+В Docker:
+
+```bash
+cp .env.example .env
+docker build -t url-shortener-redirect:dev .
+docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:dev
+```
+
+Переменные окружения — [docs/configuration.md](docs/configuration.md),
+команды проверок — [docs/development.md](docs/development.md).
 
 ## Документация
 
@@ -27,6 +48,8 @@
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ветки, коммиты, PR, версии, CI |
 | [docs/README.md](docs/README.md) | Оглавление подробной документации |
 | [docs/requirements.md](docs/requirements.md) | Требования ТЗ v2.1 к Redirect Service |
+| [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints |
+| [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/design.md](docs/design.md) | Черновик поведения, служебных путей и конфигурации |
 | [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Черновик контракта Redirect ↔ Link |
 | [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Черновик формата события RabbitMQ |

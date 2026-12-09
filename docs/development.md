@@ -1,0 +1,54 @@
+# Разработка
+
+## Требования
+
+- Go 1.27 или новее.
+- Docker — для сборки и запуска образа.
+
+## Структура
+
+| Путь | Содержание |
+| --- | --- |
+| `cmd/redirect` | Точка входа: запуск сервера и команда `healthcheck` |
+| `internal/config` | Загрузка и проверка переменных окружения |
+| `internal/logging` | JSON-логгер `log/slog` |
+| `internal/httpapi` | Маршруты, middleware, обработчики, жизненный цикл сервера |
+
+Внешних Go-зависимостей пока нет — только стандартная библиотека.
+
+## Запуск локально
+
+```bash
+go run ./cmd/redirect
+curl -i http://localhost:8080/_/health
+```
+
+С другими настройками: `HTTP_ADDR=:9090 LOG_LEVEL=debug go run ./cmd/redirect`.
+
+## Проверки перед коммитом
+
+```bash
+gofmt -l .                  # пустой вывод — код отформатирован
+go vet ./...
+go test -race -cover ./...
+```
+
+`golangci-lint`, `govulncheck` и поиск секретов будут запускаться в CI (issue #3).
+
+## Docker
+
+```bash
+docker build -t url-shortener-redirect:dev .
+docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:dev
+```
+
+Образ:
+
+- многоэтапная сборка; итоговый образ `gcr.io/distroless/static-debian12:nonroot`
+  (около 17 МБ), статический бинарник без CGO;
+- процесс работает от пользователя `nonroot`;
+- `HEALTHCHECK` вызывает `/redirect healthcheck`: бинарник сам запрашивает
+  `GET /_/health` по адресу из `HTTP_ADDR` (в образе нет curl/wget) и
+  завершается с кодом 0 при ответе 200, иначе 1.
+
+Состояние контейнера: `docker inspect -f '{{.State.Health.Status}}' <container>`.

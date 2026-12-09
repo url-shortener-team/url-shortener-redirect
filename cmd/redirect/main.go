@@ -1,0 +1,73 @@
+// Command redirect runs the public redirect service.
+//
+// Usage:
+//
+//	redirect              start the HTTP server
+//	redirect healthcheck  probe the local health endpoint (container healthcheck)
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/url-shortener-team/url-shortener-redirect/internal/config"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/httpapi"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	cfg, err := config.Load(os.LookupEnv)
+	if err != nil {
+		logging.New(os.Stderr, slog.LevelInfo).Error("invalid configuration", slog.String("error", err.Error()))
+		return 2
+	}
+
+	if len(args) > 0 {
+		switch args[0] {
+		case "healthcheck":
+			return healthcheck(cfg.HTTPAddr)
+		default:
+			fmt.Fprintf(os.Stderr, "unknown command %q\n", args[0])
+			return 2
+		}
+	}
+
+	logger := logging.New(os.Stdout, cfg.LogLevel)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ln, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		logger.Error("listen failed", slog.String("addr", cfg.HTTPAddr), slog.String("error", err.Error()))
+		return 1
+	}
+
+	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.NewHandler(logger), logger)
+	logger.Info("server started", slog.String("addr", ln.Addr().String()))
+	if err := httpapi.Serve(ctx, srv, ln, cfg.ShutdownTimeout); err != nil {
+		logger.Error("server stopped with error", slog.String("error", err.Error()))
+		return 1
+	}
+	logger.Info("server stopped")
+	return 0
+}
+
+func healthcheck(addr string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := httpapi.CheckHealth(ctx, addr); err != nil {
+		fmt.Fprintln(os.Stderr, "unhealthy:", err)
+		return 1
+	}
+	return 0
+}
