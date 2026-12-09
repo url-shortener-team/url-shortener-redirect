@@ -33,7 +33,8 @@ go vet ./...
 go test -race -cover ./...
 ```
 
-`golangci-lint`, `govulncheck` и поиск секретов будут запускаться в CI (issue #3).
+Полный набор проверок, включая golangci-lint, govulncheck и gitleaks, выполняется
+в CI — см. [ci.md](ci.md).
 
 ## Docker
 

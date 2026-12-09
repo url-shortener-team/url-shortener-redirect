@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -151,6 +152,19 @@ func TestRecoverReturns500WithoutDetails(t *testing.T) {
 	if len(recs) != 2 || recs[0]["msg"] != "panic recovered" || recs[1]["status"] != float64(500) || recs[1]["level"] != "ERROR" {
 		t.Fatalf("unexpected logs: %v", recs)
 	}
+}
+
+func TestRecoverRepanicsOnAbortHandler(t *testing.T) {
+	h := withRecover(logging.New(io.Discard, slog.LevelInfo), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	defer func() {
+		v := recover()
+		if err, ok := v.(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+			t.Fatalf("expected ErrAbortHandler to propagate, got %v", v)
+		}
+	}()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 }
 
 func TestServeAndGracefulShutdown(t *testing.T) {
