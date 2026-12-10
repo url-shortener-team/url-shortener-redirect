@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 )
 
 // ServicePrefix starts the paths of service endpoints. "_" is not allowed
@@ -14,6 +16,9 @@ const ServicePrefix = "/_/"
 
 // HealthPath is the liveness endpoint.
 const HealthPath = ServicePrefix + "health"
+
+// MetricsPath serves Prometheus metrics.
+const MetricsPath = ServicePrefix + "metrics"
 
 // HealthResponse is the body of a successful health check.
 type HealthResponse struct {
@@ -28,6 +33,9 @@ type Deps struct {
 	Limiter UnlockLimiter
 	// Events publishes successful visits. Required.
 	Events VisitPublisher
+	// Metrics records request and dependency metrics and serves /_/metrics.
+	// Optional: a private registry is created when nil.
+	Metrics *metrics.Metrics
 	// Readiness lists the dependencies checked by /_/ready.
 	Readiness []ReadinessCheck
 	// TrustedProxies may set X-Forwarded-For.
@@ -40,9 +48,14 @@ func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
 	if deps.Link == nil || deps.Limiter == nil || deps.Events == nil {
 		panic("httpapi.NewHandler: Link, Limiter and Events are required")
 	}
+	m := deps.Metrics
+	if m == nil {
+		m = metrics.New()
+	}
 	rh := &redirectHandler{
 		logger:  logger,
-		link:    deps.Link,
+		metrics: m,
+		link:    instrumentLink(deps.Link, m),
 		limiter: deps.Limiter,
 		events:  deps.Events,
 		trusted: deps.TrustedProxies,
@@ -51,6 +64,7 @@ func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+HealthPath, handleHealth)
 	mux.HandleFunc("GET "+ReadyPath, readyHandler(logger, deps.Readiness))
+	mux.Handle("GET "+MetricsPath, m.Handler())
 	mux.HandleFunc("GET /{code}", rh.get)
 	mux.HandleFunc("HEAD /{code}", rh.head)
 	mux.HandleFunc("POST /{code}/unlock", rh.unlock)
@@ -58,7 +72,7 @@ func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
 
 	var h http.Handler = mux
 	h = withRecover(logger, h)
-	h = withAccessLog(logger, h)
+	h = withAccessLog(logger, m, h)
 	h = withRequestID(h)
 	return h
 }

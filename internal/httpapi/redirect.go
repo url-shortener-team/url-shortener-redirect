@@ -10,6 +10,7 @@ import (
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/events"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 )
 
 // VisitPublisher sends visit events to Link Service. It is implemented by
@@ -40,6 +41,7 @@ const (
 type redirectHandler struct {
 	logger  *slog.Logger
 	link    Authorizer
+	metrics *metrics.Metrics
 	limiter UnlockLimiter
 	events  VisitPublisher
 	trusted []netip.Prefix
@@ -145,7 +147,9 @@ func (h *redirectHandler) allow(w http.ResponseWriter, r *http.Request, d linkcl
 	ctx := context.WithoutCancel(r.Context())
 	requestID := RequestIDFromContext(ctx)
 	eventID, err := h.events.Publish(ctx, events.Visit{LinkID: d.LinkID, VisitedAt: visitedAt, RequestID: requestID})
+	h.metrics.VisitEvent(eventOutcome(err))
 	if err != nil {
+		h.metrics.DependencyError(metrics.DependencyRabbitMQ)
 		h.logger.WarnContext(ctx, "visit event lost",
 			slog.String("request_id", requestID),
 			slog.String("link_id", d.LinkID),
@@ -156,6 +160,24 @@ func (h *redirectHandler) allow(w http.ResponseWriter, r *http.Request, d linkcl
 	h.logger.DebugContext(ctx, "visit event published",
 		slog.String("request_id", requestID),
 		slog.String("event_id", eventID))
+}
+
+// eventOutcome is the metric label of a publish result.
+func eventOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "published"
+	case errors.Is(err, events.ErrNotConnected):
+		return "not_connected"
+	case errors.Is(err, events.ErrBlocked):
+		return "blocked"
+	case errors.Is(err, events.ErrBusy):
+		return "busy"
+	case errors.Is(err, events.ErrNotConfirmed):
+		return "not_confirmed"
+	default:
+		return "error"
+	}
 }
 
 // redirect answers 302 Found. 301 is never used: browsers cache it and

@@ -1,7 +1,7 @@
 # Проектирование Redirect Service
 
-**Статус:** реализованы `GET /_/health`, `GET /_/ready`, `GET /{short_code}`,
-`POST /{short_code}/unlock` и публикация события перехода; метрики — план (issue #7). Настройки — [configuration.md](configuration.md).
+**Статус:** всё описанное реализовано. Формальное описание endpoints —
+[openapi.yaml](openapi.yaml). Настройки — [configuration.md](configuration.md).
 
 ## Публичные endpoints
 
@@ -74,14 +74,14 @@ IP клиента — адрес TCP-соединения. `X-Forwarded-For` у�
 | --- | --- | --- |
 | `GET /_/health` | Liveness: процесс отвечает (**реализовано**) | 200 `{"status":"ok"}` |
 | `GET /_/ready` | Readiness: Redis отвечает и есть соединение с RabbitMQ (**реализовано**) | 200 `{"status":"ok","checks":{...}}` или 503 `{"code":"service_unavailable","message":...,"checks":{...}}` |
-| `GET /_/metrics` | Метрики в формате Prometheus | text |
+| `GET /_/metrics` | Метрики в формате Prometheus (**реализовано**) | text, [список метрик](configuration.md#метрики) |
 
 `checks` — состояние каждой зависимости: `ok` или `unavailable`; причина
 пишется только в лог. Проверки идут параллельно с общим таймаутом 2 с.
 Без Redis и RabbitMQ переходы продолжают работать (fail open), поэтому
 readiness — сигнал для мониторинга, а Docker healthcheck проверяет только
 `/_/health`. Link Service в readiness не проверяется, чтобы его сбой не
-каскадировал на Redirect; сбой Link виден в логах (метрики — #7).
+каскадировал на Redirect; сбой Link виден в логах и метриках.
 Успешные проверки health/ready логируются на уровне `debug`, неуспешный
 ready — `warn`.
 
@@ -93,25 +93,14 @@ ready — `warn`.
 - `request_id` берётся из `X-Request-ID` или генерируется; передаётся в Link Service
   и в событие.
 - Не логируются: пароль, тело unlock, сервисный токен, `original_url` целиком.
-- Метрики: счётчик запросов по `result`/коду, гистограмма latency, ошибки зависимостей
-  (Link, RabbitMQ, Redis), опубликованные и потерянные события.
+- Метрики: запросы по маршруту, коду и `result`, гистограмма latency, вызовы
+  Link по исходу, ошибки зависимостей (Link, RabbitMQ, Redis), опубликованные
+  и потерянные события — [список](configuration.md#метрики).
+- Время ответа в логе и метриках считается до последней записи ответа:
+  публикация события после 302 в него не входит.
 
-## Конфигурация (план)
+## Конфигурация
 
-Реализованные переменные описаны в [configuration.md](configuration.md);
-ниже — полный планируемый список.
+Все переменные окружения — в [configuration.md](configuration.md) и
+[.env.example](../.env.example).
 
-| Переменная | Назначение | Пример |
-| --- | --- | --- |
-| `HTTP_ADDR` | Адрес HTTP-сервера | `:8080` |
-| `LINK_SERVICE_URL` | Базовый URL Link Service во внутренней сети | `http://link-service:8000` |
-| `LINK_SERVICE_TIMEOUT` | Таймаут вызова `authorize` | `1s` |
-| `INTERNAL_SERVICE_TOKEN` | Межсервисный секрет | — |
-| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST` | Брокер | `rabbitmq`, `5672`, `/` |
-| `RABBITMQ_PUBLISH_TIMEOUT` | Таймаут публикации с подтверждением | `500ms` |
-| `REDIS_HOST`, `REDIS_PORT` | Счётчики rate limiting | `redis`, `6379` |
-| `UNLOCK_MAX_ATTEMPTS`, `UNLOCK_WINDOW`, `UNLOCK_BLOCK` | Параметры rate limiting | `5`, `15m`, `15m` |
-| `TRUSTED_PROXIES` | CIDR прокси, которым доверяем `X-Forwarded-For` | пусто |
-| `LOG_LEVEL` | Уровень логов | `info` |
-
-Итоговый список фиксируется в `.env.example` вместе с кодом.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 )
 
 // UnlockLimiter limits wrong password attempts per key (short code + client IP).
@@ -118,6 +119,7 @@ func (h *redirectHandler) blockedFor(r *http.Request, key string) time.Duration 
 }
 
 func (h *redirectHandler) limiterFailure(r *http.Request, op string, err error) {
+	h.metrics.DependencyError(metrics.DependencyRedis)
 	h.logger.WarnContext(r.Context(), "unlock rate limiter unavailable, attempt not limited",
 		slog.String("request_id", RequestIDFromContext(r.Context())),
 		slog.String("op", op),

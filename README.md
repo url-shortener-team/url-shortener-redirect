@@ -19,29 +19,50 @@
 
 Работают `GET /{short_code}` (решение Link Service, 302 / 404 / 410, форма
 пароля) и `POST /{short_code}/unlock` (проверка пароля, защита от перебора
-в Redis), публикация события перехода в RabbitMQ, `/_/health` и `/_/ready`.
-В работе (см. доску): метрики.
+в Redis), публикация события перехода в RabbitMQ, `/_/health`, `/_/ready`
+и метрики Prometheus `/_/metrics`. Дальше (см. доску): сквозные и нагрузочные
+тесты с Link Service.
 
-## Быстрый старт
+## Запуск с нуля
 
-Локально (Go 1.27+):
-
-```bash
-export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token REDIS_HOST=localhost
-go run ./cmd/redirect
-curl http://localhost:8080/_/health   # {"status":"ok"}
-```
-
-В Docker:
+Нужны только Docker и Docker Compose. [compose.yaml](compose.yaml) собирает
+сервис и поднимает для него Redis и RabbitMQ:
 
 ```bash
-cp .env.example .env
-docker build -t url-shortener-redirect:dev .
-docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:dev
+git clone https://github.com/url-shortener-team/url-shortener-redirect.git
+cd url-shortener-redirect
+docker compose up --build -d --wait
+
+curl http://localhost:8080/_/health    # {"status":"ok"}
+curl http://localhost:8080/_/ready     # {"status":"ok","checks":{"rabbitmq":"ok","redis":"ok"}}
+curl http://localhost:8080/_/metrics   # метрики Prometheus
 ```
 
-Переменные окружения — [docs/configuration.md](docs/configuration.md),
-команды проверок — [docs/development.md](docs/development.md).
+Link Service в compose не входит. По умолчанию сервис ищет его на порту 8000
+хоста; другой адрес и токен задаются при запуске:
+
+```bash
+LINK_SERVICE_URL=http://link.example:8000 INTERNAL_SERVICE_TOKEN=... docker compose up -d --wait
+curl -i http://localhost:8080/<short_code>   # 302, форма пароля, 404 или 410
+```
+
+Без Link Service переходы отвечают 503, остальное работает. Панель RabbitMQ —
+http://localhost:15672 (dev / dev). Остановка: `docker compose down`.
+
+Запуск без Docker (Go 1.27+) и проверки перед коммитом —
+[docs/development.md](docs/development.md); все переменные окружения —
+[docs/configuration.md](docs/configuration.md) и [.env.example](.env.example).
+
+## Проверки
+
+```bash
+gofmt -l .
+go vet ./...
+go test -race ./...   # тесты на Redis и RabbitMQ — с REDIS_TEST_ADDR и RABBITMQ_TEST_URL
+```
+
+Полный набор (golangci-lint, govulncheck, gitleaks, сборка образа) выполняет CI —
+[docs/ci.md](docs/ci.md).
 
 ## Документация
 
@@ -51,10 +72,11 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:de
 | [docs/README.md](docs/README.md) | Оглавление подробной документации |
 | [docs/requirements.md](docs/requirements.md) | Требования ТЗ v2.1 к Redirect Service |
 | [docs/decisions.md](docs/decisions.md) | Решения по пробелам и противоречиям ТЗ |
-| [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints |
+| [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints, метрики |
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/ci.md](docs/ci.md) | CI и обязательные проверки |
-| [docs/design.md](docs/design.md) | Черновик поведения, служебных путей и конфигурации |
+| [docs/design.md](docs/design.md) | Поведение, служебные пути, логи и метрики |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI-спецификация endpoints |
 | [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Контракт Redirect ↔ Link (согласован) |
 | [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Формат события RabbitMQ (согласован) |
 

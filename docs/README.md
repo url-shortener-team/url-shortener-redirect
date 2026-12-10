@@ -4,10 +4,11 @@
 | --- | --- | --- |
 | [requirements.md](requirements.md) | Требования ТЗ v2.1 к сервису | Выписка из ТЗ с отметками выполнения |
 | [decisions.md](decisions.md) | Решения по пробелам и противоречиям ТЗ, параметры ТЗ 16 | Актуально |
-| [configuration.md](configuration.md) | Переменные окружения, логи, служебные endpoints | Реализовано |
+| [configuration.md](configuration.md) | Переменные окружения, логи, служебные endpoints, метрики | Реализовано |
 | [development.md](development.md) | Структура кода, запуск, проверки, Docker | Реализовано |
 | [ci.md](ci.md) | Workflow, jobs, обязательные проверки, версии инструментов | Реализовано |
-| [design.md](design.md) | Публичное поведение, служебные пути, конфигурация | GET и unlock реализованы, остальное — план |
+| [design.md](design.md) | Публичное поведение, служебные пути, логи и метрики | Реализовано |
+| [openapi.yaml](openapi.yaml) | OpenAPI 3.0 публичных и служебных endpoints | Реализовано, проверяется тестом |
 | [contracts/link-authorize.md](contracts/link-authorize.md) | Разрешение перехода, межсервисная аутентификация, rate limiting | Согласовано |
 | [contracts/visit-event.md](contracts/visit-event.md) | Формат и топология события RabbitMQ | Согласовано, реализовано |
 

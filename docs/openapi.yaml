@@ -1,0 +1,355 @@
+openapi: 3.0.3
+info:
+  title: Redirect Service
+  version: 1.0.0
+  description: |
+    Публичные переходы по коротким ссылкам сервиса URL Shortener.
+
+    Решение о переходе принимает Link Service; Redirect отвечает `302`,
+    HTML-страницей для посетителя или формой пароля. Публичные пути отвечают
+    HTML (русский язык), служебные пути под `/_/` — JSON или текстом Prometheus.
+
+    На всех ответах есть `X-Request-ID`: входящий корректный заголовок
+    переиспользуется, иначе генерируется. Публичные ответы не кэшируются
+    (`Cache-Control: no-store`) и не передают Referer (`Referrer-Policy: no-referrer`).
+
+    Спецификацию проверяет тест `internal/httpapi/openapi_test.go`: он
+    валидирует документ и сверяет с ним реальные ответы обработчика.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: Локальный запуск
+tags:
+  - name: public
+    description: Переходы посетителей
+  - name: service
+    description: Служебные пути для мониторинга
+
+paths:
+  /{short_code}:
+    parameters:
+      - $ref: '#/components/parameters/ShortCode'
+      - $ref: '#/components/parameters/RequestID'
+    get:
+      tags: [public]
+      operationId: visit
+      summary: Переход по короткой ссылке
+      description: |
+        Вызывает `authorize` Link Service без пароля. При разрешённом переходе
+        отвечает `302` и после отправки ответа публикует событие перехода в
+        RabbitMQ. Для защищённой ссылки показывает форму пароля, использование
+        при этом не списывается. Код неверного формата сразу даёт `404`.
+      responses:
+        '302':
+          $ref: '#/components/responses/Redirect'
+        '200':
+          description: Ссылка защищена паролем — HTML-форма ввода пароля.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Security-Policy: {$ref: '#/components/headers/CSP'}
+          content:
+            text/html:
+              schema: {$ref: '#/components/schemas/HTMLPage'}
+        '404':
+          $ref: '#/components/responses/NotFoundPage'
+        '410':
+          $ref: '#/components/responses/GonePage'
+        '500':
+          $ref: '#/components/responses/InternalErrorPage'
+        '503':
+          $ref: '#/components/responses/UnavailablePage'
+    head:
+      tags: [public]
+      operationId: visitHead
+      summary: Не поддерживается
+      description: |
+        Ответить на HEAD можно только через `authorize`, который списывает
+        использование, поэтому HEAD запрещён. Link Service не вызывается.
+      responses:
+        '405':
+          description: Метод не разрешён.
+          headers:
+            Allow:
+              schema: {type: string, enum: [GET]}
+              required: true
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+
+  /{short_code}/unlock:
+    parameters:
+      - $ref: '#/components/parameters/ShortCode'
+      - $ref: '#/components/parameters/RequestID'
+    post:
+      tags: [public]
+      operationId: unlock
+      summary: Ввод пароля защищённой ссылки
+      description: |
+        Пароль берётся только из тела формы (`?password=` в URL игнорируется),
+        проверяется Link Service. Неверные пароли ограничиваются по паре
+        `short_code` + IP клиента: после `UNLOCK_MAX_ATTEMPTS` попыток за
+        `UNLOCK_WINDOW` — блокировка на `UNLOCK_BLOCK` (`429`).
+        При недоступности Redis ограничение временно не действует.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  format: password
+                  description: Пустой пароль снова показывает форму.
+            encoding:
+              password:
+                style: form
+      responses:
+        '302':
+          $ref: '#/components/responses/Redirect'
+        '400':
+          description: Некорректное тело формы — HTML-страница.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            text/html:
+              schema: {$ref: '#/components/schemas/HTMLPage'}
+        '401':
+          description: |
+            Пароль пустой или неверный — HTML-форма с сообщением
+            («Введите пароль.» или «Неверный пароль.»). Введённый пароль в
+            форму не возвращается.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Content-Security-Policy: {$ref: '#/components/headers/CSP'}
+          content:
+            text/html:
+              schema: {$ref: '#/components/schemas/HTMLPage'}
+        '404':
+          $ref: '#/components/responses/NotFoundPage'
+        '410':
+          $ref: '#/components/responses/GonePage'
+        '413':
+          description: Тело больше 4 КиБ — HTML-страница.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            text/html:
+              schema: {$ref: '#/components/schemas/HTMLPage'}
+        '429':
+          description: Слишком много неверных паролей — HTML-страница.
+          headers:
+            Retry-After:
+              description: Сколько секунд осталось до конца блокировки.
+              schema: {type: integer, minimum: 1}
+              required: true
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            text/html:
+              schema: {$ref: '#/components/schemas/HTMLPage'}
+        '500':
+          $ref: '#/components/responses/InternalErrorPage'
+        '503':
+          $ref: '#/components/responses/UnavailablePage'
+
+  /_/health:
+    get:
+      tags: [service]
+      operationId: health
+      summary: Liveness
+      description: Процесс отвечает. Зависимости не проверяются; используется Docker healthcheck.
+      responses:
+        '200':
+          description: Сервис жив.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                additionalProperties: false
+                properties:
+                  status: {type: string, enum: [ok]}
+        '500':
+          $ref: '#/components/responses/InternalErrorJSON'
+
+  /_/ready:
+    get:
+      tags: [service]
+      operationId: ready
+      summary: Readiness
+      description: |
+        Проверяет Redis и соединение с RabbitMQ параллельно, с общим таймаутом 2 с.
+        Причины сбоя пишутся только в лог. Link Service не проверяется.
+        Без Redis и RabbitMQ переходы продолжают работать, поэтому `503` —
+        сигнал мониторингу, а не повод перезапускать сервис.
+      responses:
+        '200':
+          description: Все зависимости доступны.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checks]
+                additionalProperties: false
+                properties:
+                  status: {type: string, enum: [ok]}
+                  checks: {$ref: '#/components/schemas/Checks'}
+              example:
+                status: ok
+                checks: {redis: ok, rabbitmq: ok}
+        '503':
+          description: Хотя бы одна зависимость недоступна.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, checks]
+                additionalProperties: false
+                properties:
+                  code: {type: string, enum: [service_unavailable]}
+                  message: {type: string}
+                  checks: {$ref: '#/components/schemas/Checks'}
+              example:
+                code: service_unavailable
+                message: Dependencies are unavailable.
+                checks: {redis: ok, rabbitmq: unavailable}
+        '500':
+          $ref: '#/components/responses/InternalErrorJSON'
+
+  /_/metrics:
+    get:
+      tags: [service]
+      operationId: metrics
+      summary: Метрики Prometheus
+      description: Описание метрик — в docs/design.md.
+      responses:
+        '200':
+          description: Метрики в текстовом формате Prometheus.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            text/plain:
+              schema: {type: string}
+        '500':
+          $ref: '#/components/responses/InternalErrorJSON'
+
+components:
+  parameters:
+    ShortCode:
+      name: short_code
+      in: path
+      required: true
+      description: Короткий код; регистр значим. Код другого формата даёт `404`.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9]{3,32}$'
+      example: docs2026
+    RequestID:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: |
+        Идентификатор запроса для трассировки. Принимается до 128 символов
+        `[A-Za-z0-9._-]`; иначе заменяется сгенерированным.
+      schema:
+        type: string
+
+  headers:
+    RequestID:
+      description: Идентификатор запроса; передаётся в Link Service и в событие перехода.
+      schema: {type: string}
+      required: true
+    NoStore:
+      schema: {type: string, enum: [no-store]}
+      required: true
+    CSP:
+      description: Строгая политика; внешние ресурсы и скрипты запрещены.
+      schema: {type: string}
+      required: true
+
+  schemas:
+    HTMLPage:
+      type: string
+      description: HTML-страница на русском языке.
+    Checks:
+      type: object
+      description: Состояние каждой зависимости.
+      additionalProperties:
+        type: string
+        enum: [ok, unavailable]
+    Error:
+      type: object
+      description: Единый формат ошибок команды.
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code: {type: string, example: internal_error}
+        message: {type: string}
+
+  responses:
+    Redirect:
+      description: |
+        Переход разрешён. Всегда `302`, никогда `301`: постоянный редирект
+        кэшируется браузером и обходил бы отзыв, TTL и лимит.
+      headers:
+        Location:
+          description: Оригинальный URL (http или https).
+          schema: {type: string, format: uri}
+          required: true
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Referrer-Policy:
+          schema: {type: string, enum: [no-referrer]}
+          required: true
+    NotFoundPage:
+      description: Ссылка не найдена или код неверного формата — HTML-страница.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        text/html:
+          schema: {$ref: '#/components/schemas/HTMLPage'}
+    GonePage:
+      description: |
+        Ссылка отозвана, истекла или исчерпала лимит — HTML-страница.
+        Причина посетителю не раскрывается.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        text/html:
+          schema: {$ref: '#/components/schemas/HTMLPage'}
+    UnavailablePage:
+      description: |
+        Link Service недоступен, не ответил вовремя или отклонил сервисный
+        токен — HTML-страница. Подробности — в логе с `request_id`.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        text/html:
+          schema: {$ref: '#/components/schemas/HTMLPage'}
+    InternalErrorPage:
+      description: Непредвиденная ошибка — HTML-страница без подробностей.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        text/html:
+          schema: {$ref: '#/components/schemas/HTMLPage'}
+    InternalErrorJSON:
+      description: Непредвиденная ошибка на служебном пути.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

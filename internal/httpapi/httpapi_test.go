@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 )
 
 func newTestHandler(t *testing.T) (http.Handler, *bytes.Buffer) {
@@ -137,7 +138,7 @@ func panicking(t *testing.T) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
 	logger := logging.New(&buf, slog.LevelDebug)
-	return withRequestID(withAccessLog(logger, withRecover(logger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	return withRequestID(withAccessLog(logger, metrics.New(), withRecover(logger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("db password is hunter2")
 	})))), &buf
 }
