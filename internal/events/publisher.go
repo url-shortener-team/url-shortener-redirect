@@ -126,8 +126,6 @@ func (p *Publisher) Publish(ctx context.Context, v Visit) (eventID string, err e
 		DeliveryMode: amqp.Persistent,
 		MessageId:    eventID,
 		Timestamp:    visitedAt,
-		AppId:        "redirect-service",
-		Type:         RoutingKey,
 		Body:         payload,
 	}
 	if v.RequestID != "" {
