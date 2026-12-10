@@ -22,30 +22,43 @@
 
 ```bash
 docker run -d --rm --name redis-dev -p 127.0.0.1:6379:6379 redis:8-alpine
-export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token REDIS_HOST=localhost
+docker run -d --rm --name rabbitmq-dev -p 127.0.0.1:5672:5672 \
+  -e RABBITMQ_DEFAULT_USER=dev -e RABBITMQ_DEFAULT_PASS=dev rabbitmq:4-alpine
+export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token REDIS_HOST=localhost \
+  RABBITMQ_HOST=localhost RABBITMQ_USER=dev RABBITMQ_PASSWORD=dev
 go run ./cmd/redirect
 curl -i http://localhost:8080/_/health
+curl -i http://localhost:8080/_/ready       # 503, пока Redis или RabbitMQ недоступны
 curl -i http://localhost:8080/docs2026     # нужен запущенный Link Service
 ```
 
-Без Link Service сервис стартует, но переходы отвечают 503.
+Без Link Service сервис стартует, но переходы отвечают 503. Без RabbitMQ
+переходы работают, события теряются (предупреждение в логе), сервис
+переподключается в фоне.
 С другими настройками: `HTTP_ADDR=:9090 LOG_LEVEL=debug go run ./cmd/redirect`.
 
 В unit-тестах Link Service подменяется: `stubLink` в `internal/httpapi`
-и `httptest`-сервер в `internal/linkclient`.
+и `httptest`-сервер в `internal/linkclient`; публикация событий — `stubEvents`.
 
 ## Проверки перед коммитом
 
 ```bash
 gofmt -l .                  # пустой вывод — код отформатирован
 go vet ./...
-REDIS_TEST_ADDR=localhost:6379 go test -race -cover ./...
+REDIS_TEST_ADDR=localhost:6379 RABBITMQ_TEST_URL=amqp://dev:dev@localhost:5672/ \
+  go test -race -cover ./...
 ```
 
 Тесты `internal/ratelimit` работают с настоящим Redis по адресу
 `REDIS_TEST_ADDR`; без переменной они пропускаются (`SKIP`). В CI Redis
 поднимается сервисом, и эти тесты выполняются всегда. Тесты используют
 уникальные ключи и не мешают данным в том же Redis.
+
+Тесты `internal/events` так же работают с настоящим RabbitMQ по
+`RABBITMQ_TEST_URL` (в CI — сервис `rabbitmq:4-alpine`). Они объявляют
+exchange `link.events` и временные очереди с автоудалением. Тест
+неотправляемого события пропускается, если к exchange уже привязана чужая
+очередь (общий брокер).
 
 Полный набор проверок, включая golangci-lint, govulncheck и gitleaks, выполняется
 в CI — см. [ci.md](ci.md).

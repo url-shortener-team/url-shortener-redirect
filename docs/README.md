@@ -9,7 +9,7 @@
 | [ci.md](ci.md) | Workflow, jobs, обязательные проверки, версии инструментов | Реализовано |
 | [design.md](design.md) | Публичное поведение, служебные пути, конфигурация | GET и unlock реализованы, остальное — план |
 | [contracts/link-authorize.md](contracts/link-authorize.md) | Разрешение перехода, межсервисная аутентификация, rate limiting | Согласовано |
-| [contracts/visit-event.md](contracts/visit-event.md) | Формат и топология события RabbitMQ | Согласовано |
+| [contracts/visit-event.md](contracts/visit-event.md) | Формат и топология события RabbitMQ | Согласовано, реализовано |
 
 Правило: изменение поведения, API, конфигурации или контракта сопровождается
 обновлением соответствующего документа в том же PR. Реализованное поведение
