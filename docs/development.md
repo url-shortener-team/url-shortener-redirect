@@ -12,18 +12,25 @@
 | `cmd/redirect` | Точка входа: запуск сервера и команда `healthcheck` |
 | `internal/config` | Загрузка и проверка переменных окружения |
 | `internal/logging` | JSON-логгер `log/slog` |
-| `internal/httpapi` | Маршруты, middleware, обработчики, жизненный цикл сервера |
+| `internal/linkclient` | Клиент `authorize` Link Service по [контракту](contracts/link-authorize.md) |
+| `internal/httpapi` | Маршруты, middleware, обработчики, HTML-страницы (`templates/`), жизненный цикл сервера |
 
 Внешних Go-зависимостей пока нет — только стандартная библиотека.
 
 ## Запуск локально
 
 ```bash
+export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token
 go run ./cmd/redirect
 curl -i http://localhost:8080/_/health
+curl -i http://localhost:8080/docs2026     # нужен запущенный Link Service
 ```
 
+Без Link Service сервис стартует, но переходы отвечают 503.
 С другими настройками: `HTTP_ADDR=:9090 LOG_LEVEL=debug go run ./cmd/redirect`.
+
+В unit-тестах Link Service подменяется: `stubLink` в `internal/httpapi`
+и `httptest`-сервер в `internal/linkclient`.
 
 ## Проверки перед коммитом
 

@@ -17,6 +17,16 @@ const maxRequestIDLen = 128
 
 type ctxKey struct{}
 
+type resultKey struct{}
+
+// setResult records the business outcome of a request (e.g. "redirect",
+// "form", "gone") for the access log.
+func setResult(r *http.Request, result string) {
+	if p, ok := r.Context().Value(resultKey{}).(*string); ok {
+		*p = result
+	}
+}
+
 // RequestIDFromContext returns the request id stored by the middleware,
 // or an empty string.
 func RequestIDFromContext(ctx context.Context) string {
@@ -87,6 +97,8 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w}
+		result := ""
+		r = r.WithContext(context.WithValue(r.Context(), resultKey{}, &result))
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {
@@ -100,13 +112,17 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 			// Probes run every few seconds; keep them out of info logs.
 			level = slog.LevelDebug
 		}
-		logger.LogAttrs(r.Context(), level, "http request",
+		attrs := []slog.Attr{
 			slog.String("request_id", RequestIDFromContext(r.Context())),
 			slog.String("method", r.Method),
 			slog.String("route", routeOf(r)),
 			slog.Int("status", status),
 			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
-		)
+		}
+		if result != "" {
+			attrs = append(attrs, slog.String("result", result))
+		}
+		logger.LogAttrs(r.Context(), level, "http request", attrs...)
 	})
 }
 

@@ -17,9 +17,14 @@ type HealthResponse struct {
 }
 
 // NewHandler builds the root HTTP handler with all routes and middleware.
-func NewHandler(logger *slog.Logger) http.Handler {
+// link decides on transitions (Link Service client).
+func NewHandler(logger *slog.Logger, link Authorizer) http.Handler {
+	rh := &redirectHandler{logger: logger, link: link}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+HealthPath, handleHealth)
+	mux.HandleFunc("GET /{code}", rh.get)
+	mux.HandleFunc("HEAD /{code}", rh.head)
 	mux.HandleFunc("/", handleNotFound)
 
 	var h http.Handler = mux
@@ -33,6 +38,8 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
 }
 
-func handleNotFound(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotFound, CodeNotFound, "The requested resource was not found.")
+// handleNotFound answers every unknown path with the public 404 page.
+func handleNotFound(w http.ResponseWriter, r *http.Request) {
+	setResult(r, resultNotFound)
+	renderMessage(w, http.StatusNotFound, pageNotFound)
 }

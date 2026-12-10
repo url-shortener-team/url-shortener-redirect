@@ -5,11 +5,9 @@ import (
 	"net/http"
 )
 
-// Machine-readable error codes shared with other services of the team.
-const (
-	CodeNotFound      = "not_found"
-	CodeInternalError = "internal_error"
-)
+// CodeInternalError is the machine-readable code of an unexpected failure,
+// shared with other services of the team.
+const CodeInternalError = "internal_error"
 
 // ErrorResponse is the unified error body: a stable code and a user-facing
 // message in English. Internal details are never included.

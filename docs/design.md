@@ -1,22 +1,31 @@
 # Проектирование Redirect Service
 
-**Статус: черновик.** Описывает планируемое поведение. Уже реализованы только
-`GET /_/health`, логирование и базовая конфигурация — см. [configuration.md](configuration.md).
+**Статус:** реализованы `GET /_/health` и `GET /{short_code}` (кроме публикации
+события — issue #6); остальное — план. Настройки — [configuration.md](configuration.md).
 
 ## Публичные endpoints
 
-### `GET /{short_code}`
+### `GET /{short_code}` — реализовано
 
-1. Проверить формат `short_code` (`[A-Za-z0-9]{3,32}`); неверный → 404.
-2. Вызвать `authorize` без пароля ([контракт](contracts/link-authorize.md)).
+1. Проверить формат `short_code` (`[A-Za-z0-9]{3,32}`); неверный → 404,
+   Link Service не вызывается.
+2. Вызвать `authorize` без пароля ([контракт](contracts/link-authorize.md)),
+   передав `X-Request-ID`.
 3. По ответу:
-   - 200 → `302 Found`, `Location: <original_url>`, `Cache-Control: no-store`;
-     опубликовать [событие](contracts/visit-event.md);
-   - `password_required` → 200, HTML-форма пароля;
-   - 404 → 404 HTML; 410 → 410 HTML;
-   - сбой/таймаут Link Service → 503 HTML.
+   - 200 → `302 Found`, `Location: <original_url>`, без тела;
+     опубликовать [событие](contracts/visit-event.md) (**план, issue #6**);
+   - `password_required` → 200, HTML-форма пароля с `action="/{short_code}/unlock"`;
+   - 404 `link_not_found` → 404 HTML; любой 410 → 410 HTML (причина посетителю не раскрывается);
+   - сбой, таймаут, неверный сервисный токен, некорректный ответ Link → 503 HTML,
+     подробности — в лог с `request_id`.
 
-### `POST /{short_code}/unlock`
+`HEAD /{short_code}` → 405 с `Allow: GET`: ответить на HEAD можно только через
+`authorize`, а он списывает использование. Остальные методы и пути → 404 HTML.
+
+До реализации issue #5 форма отправляет POST на ещё не существующий
+`/{short_code}/unlock` и получает 404.
+
+### `POST /{short_code}/unlock` — план, issue #5
 
 - Тело `application/x-www-form-urlencoded`, поле `password`; размер тела ограничен.
 - Проверить rate limit по `short_code` + IP; превышен → 429 HTML с `Retry-After`.
@@ -30,8 +39,12 @@
 
 - Публичные ответы — минимальные HTML-страницы (пользователь пришёл из браузера).
   Страницы не содержат исходный URL, пароль и внутренние детали ошибок.
-- Все ответы: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer` для форм.
+- Все публичные ответы, включая 302: `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+  (короткий код не утекает целевому сайту через Referer).
+- HTML-страницы дополнительно: `Content-Security-Policy` (`default-src 'none'`,
+  только inline-стили и отправка форм на свой origin), `X-Frame-Options: DENY`.
+- Тексты страниц на русском, шаблоны — `internal/httpapi/templates/`.
 - Редирект всегда 302, не 301: 301 кэшируется браузером и обходит политику ссылки.
 
 ## Служебные endpoints
@@ -55,7 +68,7 @@ Link Service в readiness не проверяется, чтобы его сбо�
   (`redirect`, `form`, `not_found`, `gone`, `password_invalid`, `rate_limited`, `error`).
 - `request_id` берётся из `X-Request-ID` или генерируется; передаётся в Link Service
   и в событие.
-- Не логируются: пароль, тело unlock, `X-Internal-Token`, `original_url` целиком.
+- Не логируются: пароль, тело unlock, сервисный токен, `original_url` целиком.
 - Метрики: счётчик запросов по `result`/коду, гистограмма latency, ошибки зависимостей
   (Link, RabbitMQ, Redis), опубликованные и потерянные события.
 

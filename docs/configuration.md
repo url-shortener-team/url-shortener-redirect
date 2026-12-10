@@ -13,8 +13,15 @@
 | `HTTP_ADDR` | `:8080` | Адрес HTTP-сервера: `host:port` или `:port`, порт 1–65535 |
 | `LOG_LEVEL` | `info` | Минимальный уровень логов: `debug`, `info`, `warn`, `error` (регистр не важен) |
 | `SHUTDOWN_TIMEOUT` | `10s` | Предел корректного завершения в формате Go duration (`500ms`, `10s`, `1m`), больше нуля |
+| `LINK_SERVICE_URL` | — (обязательна) | Внутренний адрес Link Service в Docker-сети, `http(s)://host[:port][/path]`; без логина/пароля, query и fragment. Завершающий `/` отбрасывается |
+| `INTERNAL_SERVICE_TOKEN` | — (обязательна) | Сервисный токен для `Authorization: Bearer` на внутренних endpoints; должен совпадать с Link Service |
+| `LINK_SERVICE_TIMEOUT` | `1s` | Таймаут одного вызова `authorize`, больше нуля |
 
-Переменные Link Service, RabbitMQ, Redis и rate limiting появятся вместе с
+Значение `INTERNAL_SERVICE_TOKEN` нигде не выводится: при печати и в логах
+вместо него `[REDACTED]`. Ошибка в `LINK_SERVICE_URL` с логином/паролем
+не повторяет само значение.
+
+Переменные RabbitMQ, Redis и rate limiting появятся вместе с
 соответствующими задачами; планируемый список — в [design.md](design.md#конфигурация-план).
 
 ## HTTP-сервер
@@ -46,9 +53,10 @@ JSON в stdout, по одной записи на строку. Общие по�
 | `route` | Совпавший шаблон маршрута (например, `GET /_/health`), а не фактический путь |
 | `status` | Код ответа |
 | `duration_ms` | Время обработки |
+| `result` | Итог для публичных путей: `redirect`, `form`, `not_found`, `gone`, `error`, `method_not_allowed` |
 
 Не логируются: фактический путь и query string (в пути — `short_code`),
-заголовки и тела запросов. Успешные запросы к `/_/health` пишутся на уровне
+заголовки и тела запросов, сервисный токен, `original_url`. Успешные запросы к `/_/health` пишутся на уровне
 `debug`, ответы 5xx — на уровне `error`.
 
 Паника в обработчике перехватывается: клиент получает 500
@@ -61,4 +69,5 @@ JSON в stdout, по одной записи на строку. Общие по�
 | --- | --- |
 | `GET /_/health` | 200 `{"status":"ok"}` — процесс принимает HTTP-запросы |
 
-Любой другой путь пока возвращает 404 `{"code":"not_found","message":"..."}`.
+Публичные endpoints описаны в [design.md](design.md#публичные-endpoints).
+Любой неизвестный путь возвращает HTML-страницу 404.
