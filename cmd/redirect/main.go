@@ -18,6 +18,7 @@ import (
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/config"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/httpapi"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
 )
 
@@ -52,8 +53,13 @@ func run(args []string) int {
 		return 1
 	}
 
-	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.NewHandler(logger), logger)
-	logger.Info("server started", slog.String("addr", ln.Addr().String()))
+	link := linkclient.New(cfg.Link)
+	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.NewHandler(logger, link), logger)
+	logger.Info("server started",
+		slog.String("addr", ln.Addr().String()),
+		slog.String("link_service_url", cfg.Link.BaseURL),
+		slog.String("link_service_timeout", cfg.Link.Timeout.String()),
+	)
 	if err := httpapi.Serve(ctx, srv, ln, cfg.ShutdownTimeout); err != nil {
 		logger.Error("server stopped with error", slog.String("error", err.Error()))
 		return 1

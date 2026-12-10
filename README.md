@@ -17,15 +17,16 @@
 
 ## Статус
 
-Готов каркас: HTTP-сервер, конфигурация из окружения, JSON-логи,
-`GET /_/health`, Docker-образ. Редиректы, форма пароля и события RabbitMQ —
-в работе (см. доску).
+Работает `GET /{short_code}`: запрос решения у Link Service, 302 / 404 / 410,
+HTML-форма для защищённых ссылок. В работе (см. доску): ввод пароля
+`POST /{short_code}/unlock`, события RabbitMQ, метрики.
 
 ## Быстрый старт
 
 Локально (Go 1.27+):
 
 ```bash
+export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token
 go run ./cmd/redirect
 curl http://localhost:8080/_/health   # {"status":"ok"}
 ```
@@ -52,8 +53,8 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:de
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/ci.md](docs/ci.md) | CI и обязательные проверки |
 | [docs/design.md](docs/design.md) | Черновик поведения, служебных путей и конфигурации |
-| [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Черновик контракта Redirect ↔ Link |
-| [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Черновик формата события RabbitMQ |
+| [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Контракт Redirect ↔ Link (согласован) |
+| [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Формат события RabbitMQ (согласован) |
 
 ## Лицензия
 

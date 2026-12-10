@@ -20,7 +20,7 @@ import (
 func newTestHandler(t *testing.T) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
-	return NewHandler(logging.New(&buf, slog.LevelDebug)), &buf
+	return NewHandler(logging.New(&buf, slog.LevelDebug), &stubLink{}), &buf
 }
 
 func decode[T any](t *testing.T, body io.Reader) T {
@@ -76,23 +76,27 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-func TestUnknownPathReturnsNotFound(t *testing.T) {
-	h, logs := newTestHandler(t)
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/secretCode?token=abc", nil))
+func TestUnknownPathReturnsNotFoundPage(t *testing.T) {
+	for _, path := range []string{"/", "/a/b?token=abc", "/_/unknown"} {
+		t.Run(path, func(t *testing.T) {
+			h, logs := newTestHandler(t)
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
 
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status %d", rr.Code)
-	}
-	if got := decode[ErrorResponse](t, rr.Body); got.Code != CodeNotFound || got.Message == "" {
-		t.Fatalf("body %+v", got)
-	}
-	if recs := logRecords(t, logs); len(recs) != 1 || recs[0]["level"] != "INFO" || recs[0]["route"] != "/" {
-		t.Fatalf("unexpected access log: %v", recs)
-	}
-	// The user-supplied path and query must not leak into logs.
-	if s := logs.String(); strings.Contains(s, "secretCode") || strings.Contains(s, "token=abc") {
-		t.Fatalf("path leaked into logs: %s", s)
+			if rr.Code != http.StatusNotFound {
+				t.Fatalf("status %d", rr.Code)
+			}
+			if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Fatalf("content type %q", ct)
+			}
+			// The user-supplied path and query must not leak into logs.
+			if s := logs.String(); strings.Contains(s, "token=abc") || strings.Contains(s, "/a/b") {
+				t.Fatalf("path leaked into logs: %s", s)
+			}
+			if recs := logRecords(t, logs); len(recs) != 1 || recs[0]["result"] != "not_found" || recs[0]["route"] != "/" {
+				t.Fatalf("unexpected access log: %v", recs)
+			}
+		})
 	}
 }
 
@@ -173,7 +177,7 @@ func TestServeAndGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := logging.New(io.Discard, slog.LevelInfo)
-	srv := NewServer(ln.Addr().String(), NewHandler(logger), logger)
+	srv := NewServer(ln.Addr().String(), NewHandler(logger, &stubLink{}), logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -203,7 +207,7 @@ func TestServeReturnsErrorWhenListenerClosed(t *testing.T) {
 	}
 	_ = ln.Close()
 	logger := logging.New(io.Discard, slog.LevelInfo)
-	srv := NewServer("", NewHandler(logger), logger)
+	srv := NewServer("", NewHandler(logger, &stubLink{}), logger)
 	if err := Serve(context.Background(), srv, ln, time.Second); err == nil {
 		t.Fatal("expected error")
 	}
@@ -224,7 +228,7 @@ func TestCheckHealth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ts := httptest.NewUnstartedServer(NewHandler(logging.New(io.Discard, slog.LevelInfo)))
+		ts := httptest.NewUnstartedServer(NewHandler(logging.New(io.Discard, slog.LevelInfo), &stubLink{}))
 		ts.Listener = ln
 		ts.Start()
 		defer ts.Close()
