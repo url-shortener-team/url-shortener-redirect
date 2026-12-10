@@ -106,12 +106,16 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 			status = http.StatusOK
 		}
 		level := slog.LevelInfo
+		probe := r.Pattern == "GET "+HealthPath || r.Pattern == "GET "+ReadyPath
 		switch {
-		case status >= http.StatusInternalServerError:
-			level = slog.LevelError
-		case r.Pattern == "GET "+HealthPath && status == http.StatusOK:
+		case probe && status == http.StatusOK:
 			// Probes run every few seconds; keep them out of info logs.
 			level = slog.LevelDebug
+		case probe:
+			// A dependency is down; the failed check is logged separately.
+			level = slog.LevelWarn
+		case status >= http.StatusInternalServerError:
+			level = slog.LevelError
 		}
 		attrs := []slog.Attr{
 			slog.String("request_id", RequestIDFromContext(r.Context())),

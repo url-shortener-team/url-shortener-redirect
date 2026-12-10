@@ -28,6 +28,8 @@ type Deps struct {
 	Limiter UnlockLimiter
 	// Events publishes successful visits. Required.
 	Events VisitPublisher
+	// Readiness lists the dependencies checked by /_/ready.
+	Readiness []ReadinessCheck
 	// TrustedProxies may set X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 }
@@ -48,6 +50,7 @@ func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+HealthPath, handleHealth)
+	mux.HandleFunc("GET "+ReadyPath, readyHandler(logger, deps.Readiness))
 	mux.HandleFunc("GET /{code}", rh.get)
 	mux.HandleFunc("HEAD /{code}", rh.head)
 	mux.HandleFunc("POST /{code}/unlock", rh.unlock)

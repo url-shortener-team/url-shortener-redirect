@@ -79,9 +79,13 @@ func run(args []string) int {
 	}()
 
 	handler := httpapi.NewHandler(logger, httpapi.Deps{
-		Link:           linkclient.New(cfg.Link),
-		Limiter:        limiter,
-		Events:         publisher,
+		Link:    linkclient.New(cfg.Link),
+		Limiter: limiter,
+		Events:  publisher,
+		Readiness: []httpapi.ReadinessCheck{
+			{Name: "redis", Check: limiter.Ping},
+			{Name: "rabbitmq", Check: func(context.Context) error { return publisher.Ready() }},
+		},
 		TrustedProxies: cfg.TrustedProxies,
 	})
 	srv := httpapi.NewServer(cfg.HTTPAddr, handler, logger)
