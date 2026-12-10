@@ -64,8 +64,21 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 15
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        ports:
+          - 5672:5672
+        env:
+          RABBITMQ_DEFAULT_USER: test
+          RABBITMQ_DEFAULT_PASS: test
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       REDIS_TEST_ADDR: localhost:6379
+      RABBITMQ_TEST_URL: amqp://test:test@localhost:5672/
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
