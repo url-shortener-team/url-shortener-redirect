@@ -49,6 +49,7 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:de
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ветки, коммиты, PR, версии, CI |
 | [docs/README.md](docs/README.md) | Оглавление подробной документации |
 | [docs/requirements.md](docs/requirements.md) | Требования ТЗ v2.1 к Redirect Service |
+| [docs/decisions.md](docs/decisions.md) | Решения по пробелам и противоречиям ТЗ |
 | [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints |
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/ci.md](docs/ci.md) | CI и обязательные проверки |

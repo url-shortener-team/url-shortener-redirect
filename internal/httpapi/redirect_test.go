@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -268,5 +269,33 @@ func TestPasswordFormEscapesNothingUnsafe(t *testing.T) {
 	body := rr.Body.String()
 	if !strings.Contains(body, `method="post"`) || strings.Contains(body, "<script") {
 		t.Fatalf("unexpected form:\n%s", body)
+	}
+}
+
+// TestNoCacheRevocationAppliesImmediately covers spec 11.8 ("a stale cache
+// must not allow a transition by a revoked/expired link") for Redirect
+// Service: it keeps no cache, every request asks Link Service.
+func TestNoCacheRevocationAppliesImmediately(t *testing.T) {
+	link := &stubLink{decision: linkclient.Decision{Outcome: linkclient.Allowed, LinkID: "id", OriginalURL: "https://x.test"}}
+	h := NewHandler(logging.New(io.Discard, slog.LevelInfo), testDeps(link))
+	get := func() int {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+		return rr.Code
+	}
+
+	if code := get(); code != http.StatusFound {
+		t.Fatalf("active link: status %d", code)
+	}
+	for _, reason := range []string{"link_revoked", "link_expired", "link_limit_reached"} {
+		link.mu.Lock()
+		link.decision = linkclient.Decision{Outcome: linkclient.Gone, Reason: reason}
+		link.mu.Unlock()
+		if code := get(); code != http.StatusGone {
+			t.Fatalf("%s: status %d, want 410 on the very next request", reason, code)
+		}
+	}
+	if link.callCount() != 4 {
+		t.Fatalf("every request must reach Link Service, got %d calls for 4 requests", link.callCount())
 	}
 }
