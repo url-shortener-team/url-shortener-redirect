@@ -17,16 +17,16 @@
 
 ## Статус
 
-Работает `GET /{short_code}`: запрос решения у Link Service, 302 / 404 / 410,
-HTML-форма для защищённых ссылок. В работе (см. доску): ввод пароля
-`POST /{short_code}/unlock`, события RabbitMQ, метрики.
+Работают `GET /{short_code}` (решение Link Service, 302 / 404 / 410, форма
+пароля) и `POST /{short_code}/unlock` (проверка пароля, защита от перебора
+в Redis). В работе (см. доску): события RabbitMQ, readiness, метрики.
 
 ## Быстрый старт
 
 Локально (Go 1.27+):
 
 ```bash
-export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token
+export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token REDIS_HOST=localhost
 go run ./cmd/redirect
 curl http://localhost:8080/_/health   # {"status":"ok"}
 ```

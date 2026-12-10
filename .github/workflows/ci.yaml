@@ -54,6 +54,18 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
+    env:
+      REDIS_TEST_ADDR: localhost:6379
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,6 +151,7 @@ jobs:
           docker run --detach --name redirect-ci \
             --env LINK_SERVICE_URL=http://link-service.invalid \
             --env INTERNAL_SERVICE_TOKEN=ci-smoke-token \
+            --env REDIS_HOST=redis.invalid \
             redirect:ci
           for _ in $(seq 1 30); do
             status=$(docker inspect --format '{{.State.Health.Status}}' redirect-ci)

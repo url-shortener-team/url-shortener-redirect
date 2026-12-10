@@ -16,13 +16,24 @@
 | `LINK_SERVICE_URL` | — (обязательна) | Внутренний адрес Link Service в Docker-сети, `http(s)://host[:port][/path]`; без логина/пароля, query и fragment. Завершающий `/` отбрасывается |
 | `INTERNAL_SERVICE_TOKEN` | — (обязательна) | Сервисный токен для `Authorization: Bearer` на внутренних endpoints; должен совпадать с Link Service |
 | `LINK_SERVICE_TIMEOUT` | `1s` | Таймаут одного вызова `authorize`, больше нуля |
+| `REDIS_HOST` | — (обязательна) | Хост Redis для счётчиков попыток пароля |
+| `REDIS_PORT` | `6379` | Порт Redis |
+| `REDIS_PASSWORD` | пусто | Пароль Redis, если задан; не выводится в логи |
+| `REDIS_TIMEOUT` | `200ms` | Таймаут подключения, чтения и записи одной операции Redis; повторов нет |
+| `UNLOCK_MAX_ATTEMPTS` | `5` | Число неверных паролей до блокировки, целое > 0 |
+| `UNLOCK_WINDOW` | `15m` | Окно подсчёта неверных паролей |
+| `UNLOCK_BLOCK` | `15m` | Длительность блокировки |
+| `TRUSTED_PROXIES` | пусто | Через запятую CIDR или IP прокси, которым разрешено задавать `X-Forwarded-For`. Пусто — клиент = адрес TCP-соединения |
 
 Значение `INTERNAL_SERVICE_TOKEN` нигде не выводится: при печати и в логах
 вместо него `[REDACTED]`. Ошибка в `LINK_SERVICE_URL` с логином/паролем
 не повторяет само значение.
 
-Переменные RabbitMQ, Redis и rate limiting появятся вместе с
-соответствующими задачами; планируемый список — в [design.md](design.md#конфигурация-план).
+Если Redis недоступен при старте или в работе, сервис продолжает работать,
+но не ограничивает перебор паролей и пишет предупреждения в лог —
+см. [design.md](design.md#post-short_codeunlock--реализовано).
+
+Переменные RabbitMQ появятся вместе с соответствующей задачей; планируемый список — в [design.md](design.md#конфигурация-план).
 
 ## HTTP-сервер
 
@@ -53,7 +64,7 @@ JSON в stdout, по одной записи на строку. Общие по�
 | `route` | Совпавший шаблон маршрута (например, `GET /_/health`), а не фактический путь |
 | `status` | Код ответа |
 | `duration_ms` | Время обработки |
-| `result` | Итог для публичных путей: `redirect`, `form`, `not_found`, `gone`, `error`, `method_not_allowed` |
+| `result` | Итог для публичных путей: `redirect`, `form`, `password_invalid`, `rate_limited`, `bad_request`, `not_found`, `gone`, `error`, `method_not_allowed` |
 
 Не логируются: фактический путь и query string (в пути — `short_code`),
 заголовки и тела запросов, сервисный токен, `original_url`. Успешные запросы к `/_/health` пишутся на уровне

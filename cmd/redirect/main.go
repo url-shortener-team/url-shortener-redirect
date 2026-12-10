@@ -20,6 +20,7 @@ import (
 	"github.com/url-shortener-team/url-shortener-redirect/internal/httpapi"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/ratelimit"
 )
 
 func main() {
@@ -53,12 +54,33 @@ func run(args []string) int {
 		return 1
 	}
 
-	link := linkclient.New(cfg.Link)
-	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.NewHandler(logger, link), logger)
+	rdb := ratelimit.NewRedisClient(cfg.Redis, logger)
+	defer func() { _ = rdb.Close() }()
+	limiter := ratelimit.New(rdb, cfg.Unlock)
+	// Redis is not critical for redirects: unlock works without limiting
+	// while it is down, so a failed ping is only a warning.
+	pingCtx, cancelPing := context.WithTimeout(ctx, 2*time.Second)
+	if err := limiter.Ping(pingCtx); err != nil {
+		logger.Warn("redis unavailable at startup, unlock attempts are not limited until it recovers",
+			slog.String("redis_addr", cfg.Redis.Addr), slog.String("error", err.Error()))
+	}
+	cancelPing()
+
+	handler := httpapi.NewHandler(logger, httpapi.Deps{
+		Link:           linkclient.New(cfg.Link),
+		Limiter:        limiter,
+		TrustedProxies: cfg.TrustedProxies,
+	})
+	srv := httpapi.NewServer(cfg.HTTPAddr, handler, logger)
 	logger.Info("server started",
 		slog.String("addr", ln.Addr().String()),
 		slog.String("link_service_url", cfg.Link.BaseURL),
 		slog.String("link_service_timeout", cfg.Link.Timeout.String()),
+		slog.String("redis_addr", cfg.Redis.Addr),
+		slog.Int("unlock_max_attempts", cfg.Unlock.MaxAttempts),
+		slog.String("unlock_window", cfg.Unlock.Window.String()),
+		slog.String("unlock_block", cfg.Unlock.Block.String()),
+		slog.Int("trusted_proxies", len(cfg.TrustedProxies)),
 	)
 	if err := httpapi.Serve(ctx, srv, ln, cfg.ShutdownTimeout); err != nil {
 		logger.Error("server stopped with error", slog.String("error", err.Error()))

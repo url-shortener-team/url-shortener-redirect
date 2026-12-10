@@ -45,7 +45,7 @@ func (s *stubLink) callCount() int {
 func serve(t *testing.T, link *stubLink, method, path string) (*httptest.ResponseRecorder, []map[string]any) {
 	t.Helper()
 	var logs bytes.Buffer
-	h := NewHandler(logging.New(&logs, slog.LevelDebug), link)
+	h := NewHandler(logging.New(&logs, slog.LevelDebug), testDeps(link))
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(method, path, nil))
 	return rr, logRecords(t, &logs)
@@ -186,7 +186,7 @@ func TestGetLinkFailureReturns503(t *testing.T) {
 func TestGetClientGoneIsWarning(t *testing.T) {
 	var logs bytes.Buffer
 	link := &stubLink{err: fmt.Errorf("%w: %w", linkclient.ErrUnavailable, context.Canceled)}
-	h := NewHandler(logging.New(&logs, slog.LevelDebug), link)
+	h := NewHandler(logging.New(&logs, slog.LevelDebug), testDeps(link))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/Abc123", nil).WithContext(ctx))
@@ -254,7 +254,7 @@ func TestHealthPathIsNotAShortCode(t *testing.T) {
 func TestShortCodeNotLogged(t *testing.T) {
 	var logs bytes.Buffer
 	link := &stubLink{err: errors.New("boom")}
-	h := NewHandler(logging.New(&logs, slog.LevelDebug), link)
+	h := NewHandler(logging.New(&logs, slog.LevelDebug), testDeps(link))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/VerySecretCode1", nil))
 	if strings.Contains(logs.String(), "VerySecretCode1") {
 		t.Fatalf("short code leaked into logs: %s", logs.String())

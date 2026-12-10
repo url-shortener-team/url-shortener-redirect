@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 var required = map[string]string{
 	"LINK_SERVICE_URL":       "http://link-service:8000",
 	"INTERNAL_SERVICE_TOKEN": "s3cr3t-token",
+	"REDIS_HOST":             "redis",
 }
 
 func env(overrides map[string]string) func(string) (string, bool) {
@@ -40,8 +43,10 @@ func TestLoadDefaults(t *testing.T) {
 			Token:   "s3cr3t-token",
 			Timeout: time.Second,
 		},
+		Redis:  RedisConfig{Addr: "redis:6379", Timeout: 200 * time.Millisecond},
+		Unlock: UnlockConfig{MaxAttempts: 5, Window: 15 * time.Minute, Block: 15 * time.Minute},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
 	}
 }
@@ -94,6 +99,14 @@ func TestLoadInvalidValues(t *testing.T) {
 		{"link url with fragment", map[string]string{"LINK_SERVICE_URL": "http://link#x"}, []string{"LINK_SERVICE_URL"}},
 		{"token missing", map[string]string{"INTERNAL_SERVICE_TOKEN": " "}, []string{"INTERNAL_SERVICE_TOKEN: required"}},
 		{"link timeout zero", map[string]string{"LINK_SERVICE_TIMEOUT": "0s"}, []string{"LINK_SERVICE_TIMEOUT"}},
+		{"redis host missing", map[string]string{"REDIS_HOST": ""}, []string{"REDIS_HOST: required"}},
+		{"redis port invalid", map[string]string{"REDIS_PORT": "abc"}, []string{"REDIS_PORT"}},
+		{"redis timeout invalid", map[string]string{"REDIS_TIMEOUT": "fast"}, []string{"REDIS_TIMEOUT"}},
+		{"attempts zero", map[string]string{"UNLOCK_MAX_ATTEMPTS": "0"}, []string{"UNLOCK_MAX_ATTEMPTS"}},
+		{"attempts not a number", map[string]string{"UNLOCK_MAX_ATTEMPTS": "five"}, []string{"UNLOCK_MAX_ATTEMPTS"}},
+		{"window invalid", map[string]string{"UNLOCK_WINDOW": "-1m"}, []string{"UNLOCK_WINDOW"}},
+		{"block invalid", map[string]string{"UNLOCK_BLOCK": "x"}, []string{"UNLOCK_BLOCK"}},
+		{"bad proxy", map[string]string{"TRUSTED_PROXIES": "10.0.0.0/8, nope"}, []string{"TRUSTED_PROXIES", "nope"}},
 		{
 			"all errors reported",
 			map[string]string{"HTTP_ADDR": "x", "LOG_LEVEL": "x", "SHUTDOWN_TIMEOUT": "x", "LINK_SERVICE_URL": "x", "INTERNAL_SERVICE_TOKEN": "", "LINK_SERVICE_TIMEOUT": "x"},
@@ -144,5 +157,39 @@ func TestSecretIsNeverPrinted(t *testing.T) {
 	}
 	if cfg.Link.Token.Reveal() != "s3cr3t-token" {
 		t.Fatal("Reveal must return the value")
+	}
+}
+
+func TestLoadRedisUnlockAndProxies(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"REDIS_HOST":          "cache.internal",
+		"REDIS_PORT":          "6380",
+		"REDIS_PASSWORD":      "redis-pass",
+		"REDIS_TIMEOUT":       "50ms",
+		"UNLOCK_MAX_ATTEMPTS": "3",
+		"UNLOCK_WINDOW":       "1m",
+		"UNLOCK_BLOCK":        "2m",
+		"TRUSTED_PROXIES":     " 10.0.0.0/8 , 172.18.0.5, ::1 ,192.168.1.77/24",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Redis != (RedisConfig{Addr: "cache.internal:6380", Password: "redis-pass", Timeout: 50 * time.Millisecond}) {
+		t.Fatalf("redis: %+v", cfg.Redis)
+	}
+	if cfg.Unlock != (UnlockConfig{MaxAttempts: 3, Window: time.Minute, Block: 2 * time.Minute}) {
+		t.Fatalf("unlock: %+v", cfg.Unlock)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.18.0.5/32"),
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("192.168.1.0/24"),
+	}
+	if !reflect.DeepEqual(cfg.TrustedProxies, want) {
+		t.Fatalf("proxies: %v", cfg.TrustedProxies)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", cfg), "redis-pass") {
+		t.Fatal("redis password leaked")
 	}
 }

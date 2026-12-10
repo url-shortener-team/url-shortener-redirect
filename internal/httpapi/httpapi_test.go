@@ -20,7 +20,7 @@ import (
 func newTestHandler(t *testing.T) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
-	return NewHandler(logging.New(&buf, slog.LevelDebug), &stubLink{}), &buf
+	return NewHandler(logging.New(&buf, slog.LevelDebug), testDeps(&stubLink{})), &buf
 }
 
 func decode[T any](t *testing.T, body io.Reader) T {
@@ -177,7 +177,7 @@ func TestServeAndGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := logging.New(io.Discard, slog.LevelInfo)
-	srv := NewServer(ln.Addr().String(), NewHandler(logger, &stubLink{}), logger)
+	srv := NewServer(ln.Addr().String(), NewHandler(logger, testDeps(&stubLink{})), logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -207,7 +207,7 @@ func TestServeReturnsErrorWhenListenerClosed(t *testing.T) {
 	}
 	_ = ln.Close()
 	logger := logging.New(io.Discard, slog.LevelInfo)
-	srv := NewServer("", NewHandler(logger, &stubLink{}), logger)
+	srv := NewServer("", NewHandler(logger, testDeps(&stubLink{})), logger)
 	if err := Serve(context.Background(), srv, ln, time.Second); err == nil {
 		t.Fatal("expected error")
 	}
@@ -228,7 +228,7 @@ func TestCheckHealth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ts := httptest.NewUnstartedServer(NewHandler(logging.New(io.Discard, slog.LevelInfo), &stubLink{}))
+		ts := httptest.NewUnstartedServer(NewHandler(logging.New(io.Discard, slog.LevelInfo), testDeps(&stubLink{})))
 		ts.Listener = ln
 		ts.Start()
 		defer ts.Close()

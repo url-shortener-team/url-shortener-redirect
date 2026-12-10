@@ -12,15 +12,17 @@
 | `cmd/redirect` | Точка входа: запуск сервера и команда `healthcheck` |
 | `internal/config` | Загрузка и проверка переменных окружения |
 | `internal/logging` | JSON-логгер `log/slog` |
+| `internal/ratelimit` | Лимит неверных паролей в Redis |
 | `internal/linkclient` | Клиент `authorize` Link Service по [контракту](contracts/link-authorize.md) |
 | `internal/httpapi` | Маршруты, middleware, обработчики, HTML-страницы (`templates/`), жизненный цикл сервера |
 
-Внешних Go-зависимостей пока нет — только стандартная библиотека.
+Внешняя Go-зависимость одна — клиент Redis `github.com/redis/go-redis/v9`.
 
 ## Запуск локально
 
 ```bash
-export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token
+docker run -d --rm --name redis-dev -p 127.0.0.1:6379:6379 redis:8-alpine
+export LINK_SERVICE_URL=http://localhost:8000 INTERNAL_SERVICE_TOKEN=dev-token REDIS_HOST=localhost
 go run ./cmd/redirect
 curl -i http://localhost:8080/_/health
 curl -i http://localhost:8080/docs2026     # нужен запущенный Link Service
@@ -37,8 +39,13 @@ curl -i http://localhost:8080/docs2026     # нужен запущенный Lin
 ```bash
 gofmt -l .                  # пустой вывод — код отформатирован
 go vet ./...
-go test -race -cover ./...
+REDIS_TEST_ADDR=localhost:6379 go test -race -cover ./...
 ```
+
+Тесты `internal/ratelimit` работают с настоящим Redis по адресу
+`REDIS_TEST_ADDR`; без переменной они пропускаются (`SKIP`). В CI Redis
+поднимается сервисом, и эти тесты выполняются всегда. Тесты используют
+уникальные ключи и не мешают данным в том же Redis.
 
 Полный набор проверок, включая golangci-lint, govulncheck и gitleaks, выполняется
 в CI — см. [ci.md](ci.md).
