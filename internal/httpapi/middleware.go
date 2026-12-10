@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 )
 
 // RequestIDHeader carries the correlation id between services.
@@ -69,16 +71,19 @@ func newRequestID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// statusRecorder captures the response status for the access log.
+// statusRecorder captures the response status and the time of the last
+// write for the access log and metrics.
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status    int
+	lastWrite time.Time
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	if r.status == 0 {
 		r.status = code
 	}
+	r.lastWrite = time.Now()
 	r.ResponseWriter.WriteHeader(code)
 }
 
@@ -86,15 +91,21 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
-	return r.ResponseWriter.Write(b)
+	n, err := r.ResponseWriter.Write(b)
+	r.lastWrite = time.Now()
+	return n, err
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// withAccessLog writes one record per request. Query strings, headers and
-// bodies are not logged: they may carry secrets.
-func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
+// withAccessLog writes one record per request and records request metrics.
+// Query strings, headers and bodies are not logged: they may carry secrets.
+//
+// The duration is measured until the last write of the response, not until
+// the handler returns: after a 302 the handler still publishes the visit
+// event, which the visitor does not wait for (spec 11.1 measures the redirect).
+func withAccessLog(logger *slog.Logger, m *metrics.Metrics, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w}
@@ -105,8 +116,15 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
+		end := rec.lastWrite
+		if end.IsZero() {
+			end = time.Now()
+		}
+		duration := end.Sub(start)
+		route := routeOf(r)
+		m.ObserveRequest(route, status, result, duration)
 		level := slog.LevelInfo
-		probe := r.Pattern == "GET "+HealthPath || r.Pattern == "GET "+ReadyPath
+		probe := r.Pattern == "GET "+HealthPath || r.Pattern == "GET "+ReadyPath || r.Pattern == "GET "+MetricsPath
 		switch {
 		case probe && status == http.StatusOK:
 			// Probes run every few seconds; keep them out of info logs.
@@ -120,9 +138,9 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 		attrs := []slog.Attr{
 			slog.String("request_id", RequestIDFromContext(r.Context())),
 			slog.String("method", r.Method),
-			slog.String("route", routeOf(r)),
+			slog.String("route", route),
 			slog.Int("status", status),
-			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+			slog.Float64("duration_ms", float64(duration.Microseconds())/1000),
 		}
 		if result != "" {
 			attrs = append(attrs, slog.String("result", result))

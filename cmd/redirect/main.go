@@ -21,6 +21,7 @@ import (
 	"github.com/url-shortener-team/url-shortener-redirect/internal/httpapi"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/metrics"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/ratelimit"
 )
 
@@ -71,7 +72,9 @@ func run(args []string) int {
 	// background and redirects work while it is down (events are lost).
 	// Close runs after Serve, which waits for in-flight handlers and so for
 	// their publishes.
-	publisher := events.NewPublisher(cfg.RabbitMQ, logger)
+	m := metrics.New()
+	publisher := events.NewPublisher(cfg.RabbitMQ, logger, events.WithUnroutableHook(m.VisitEventUnroutable))
+	m.TrackUp(metrics.DependencyRabbitMQ, func() bool { return publisher.Ready() == nil })
 	defer func() {
 		if err := publisher.Close(); err != nil {
 			logger.Warn("rabbitmq publisher close failed", slog.String("error", err.Error()))
@@ -82,6 +85,7 @@ func run(args []string) int {
 		Link:    linkclient.New(cfg.Link),
 		Limiter: limiter,
 		Events:  publisher,
+		Metrics: m,
 		Readiness: []httpapi.ReadinessCheck{
 			{Name: "redis", Check: limiter.Ping},
 			{Name: "rabbitmq", Check: func(context.Context) error { return publisher.Ready() }},
