@@ -39,8 +39,6 @@
 но не ограничивает перебор паролей и пишет предупреждения в лог —
 см. [design.md](design.md#post-short_codeunlock--реализовано).
 
-Полный план конфигурации — в [design.md](design.md#конфигурация-план).
-
 ## HTTP-сервер
 
 Таймауты заданы в коде и не настраиваются:
@@ -69,12 +67,13 @@ JSON в stdout, по одной записи на строку. Общие по�
 | `method` | HTTP-метод |
 | `route` | Совпавший шаблон маршрута (например, `GET /_/health`), а не фактический путь |
 | `status` | Код ответа |
-| `duration_ms` | Время обработки |
-| `result` | Итог для публичных путей: `redirect`, `form`, `password_invalid`, `rate_limited`, `bad_request`, `not_found`, `gone`, `error`, `method_not_allowed` |
+| `duration_ms` | Время до последней записи ответа. После 302 обработчик ещё публикует событие, но посетитель этого не ждёт, поэтому публикация не учитывается |
+| `result` | Итог для публичных путей (на служебных пустой): `redirect`, `form`, `password_invalid`, `rate_limited`, `bad_request`, `not_found`, `gone`, `error`, `method_not_allowed` |
 
 Не логируются: фактический путь и query string (в пути — `short_code`),
-заголовки и тела запросов, сервисный токен, `original_url`. Успешные запросы к `/_/health` пишутся на уровне
-`debug`, ответы 5xx — на уровне `error`.
+заголовки и тела запросов, сервисный токен, `original_url`. Успешные запросы
+к `/_/health`, `/_/ready` и `/_/metrics` пишутся на уровне `debug`, неуспешный
+`/_/ready` — на уровне `warn`, остальные ответы 5xx — на уровне `error`.
 
 Паника в обработчике перехватывается, клиент получает 500 без деталей,
 подробности — в лог. На публичных путях ответ — HTML-страница «Внутренняя
@@ -85,7 +84,43 @@ JSON в stdout, по одной записи на строку. Общие по�
 
 | Путь | Ответ |
 | --- | --- |
-| `GET /_/health` | 200 `{"status":"ok"}` — процесс принимает HTTP-запросы |
+| `GET /_/health` | 200 `{"status":"ok"}` — процесс принимает HTTP-запросы; используется Docker healthcheck |
+| `GET /_/ready` | 200 `{"status":"ok","checks":{...}}` или 503 `{"code":"service_unavailable",...}` — Redis и RabbitMQ доступны |
+| `GET /_/metrics` | Метрики в текстовом формате Prometheus |
 
-Публичные endpoints описаны в [design.md](design.md#публичные-endpoints).
+Все endpoints со статусами и заголовками — в [openapi.yaml](openapi.yaml),
+поведение — в [design.md](design.md#публичные-endpoints).
+
+Служебные пути не предназначены для посетителей: публичный прокси должен
+пропускать к Redirect только `/{short_code}` и `/{short_code}/unlock`, а
+`/_/…` — закрывать. Prometheus обращается к сервису по внутреннему адресу.
+
+## Метрики
+
+Все метрики сервиса имеют префикс `redirect_`. Метки — только из
+фиксированных наборов: маршрут — шаблон (`GET /{code}`), а не путь,
+`short_code` и URL в метки не попадают.
+
+| Метрика | Тип | Метки | Что считает |
+| --- | --- | --- | --- |
+| `redirect_http_requests_total` | counter | `route`, `code`, `result` | HTTP-запросы |
+| `redirect_http_request_duration_seconds` | histogram | `route` | Время ответа (как `duration_ms` в логе) |
+| `redirect_link_authorize_total` | counter | `outcome` | Вызовы `authorize`: `allowed`, `not_found`, `gone`, `password_required`, `password_invalid`, `unauthorized`, `unavailable`, `error`, `canceled` (посетитель ушёл) |
+| `redirect_link_authorize_duration_seconds` | histogram | — | Время вызова `authorize` |
+| `redirect_dependency_errors_total` | counter | `dependency` | Сбои `link`, `redis`, `rabbitmq` |
+| `redirect_visit_events_total` | counter | `outcome` | События: `published` или причина потери — `not_connected`, `not_confirmed`, `blocked`, `busy`, `error` |
+| `redirect_visit_events_unroutable_total` | counter | — | События, возвращённые брокером: к `link.events` не привязана очередь |
+| `redirect_dependency_up` | gauge | `dependency` | 1, если соединение с RabbitMQ есть сейчас |
+
+Плюс стандартные `go_*` и `process_*`. Границы гистограмм: 5 мс … 5 с,
+с частыми корзинами около 300 мс — цели p95 из ТЗ 11.1.
+
+Примеры запросов PromQL:
+
+```text
+# p95 времени редиректа за 5 минут
+histogram_quantile(0.95, sum by (le) (rate(redirect_http_request_duration_seconds_bucket{route="GET /{code}"}[5m])))
+# доля потерянных событий
+sum(rate(redirect_visit_events_total{outcome!="published"}[5m])) / sum(rate(redirect_visit_events_total[5m]))
+```
 Любой неизвестный путь возвращает HTML-страницу 404.

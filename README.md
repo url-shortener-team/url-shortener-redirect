@@ -19,8 +19,9 @@
 
 Работают `GET /{short_code}` (решение Link Service, 302 / 404 / 410, форма
 пароля) и `POST /{short_code}/unlock` (проверка пароля, защита от перебора
-в Redis), публикация события перехода в RabbitMQ, `/_/health` и `/_/ready`.
-В работе (см. доску): метрики.
+в Redis), публикация события перехода в RabbitMQ, `/_/health`, `/_/ready`
+и метрики Prometheus `/_/metrics`. Дальше (см. доску): сквозные и нагрузочные
+тесты с Link Service.
 
 ## Запуск с нуля
 
@@ -71,10 +72,11 @@ go test -race ./...   # тесты на Redis и RabbitMQ — с REDIS_TEST_ADDR
 | [docs/README.md](docs/README.md) | Оглавление подробной документации |
 | [docs/requirements.md](docs/requirements.md) | Требования ТЗ v2.1 к Redirect Service |
 | [docs/decisions.md](docs/decisions.md) | Решения по пробелам и противоречиям ТЗ |
-| [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints |
+| [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints, метрики |
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/ci.md](docs/ci.md) | CI и обязательные проверки |
-| [docs/design.md](docs/design.md) | Черновик поведения, служебных путей и конфигурации |
+| [docs/design.md](docs/design.md) | Поведение, служебные пути, логи и метрики |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI-спецификация endpoints |
 | [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Контракт Redirect ↔ Link (согласован) |
 | [docs/contracts/visit-event.md](docs/contracts/visit-event.md) | Формат события RabbitMQ (согласован) |
 

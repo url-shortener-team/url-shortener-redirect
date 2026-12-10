@@ -14,9 +14,18 @@
 | `internal/logging` | JSON-логгер `log/slog` |
 | `internal/ratelimit` | Лимит неверных паролей в Redis |
 | `internal/linkclient` | Клиент `authorize` Link Service по [контракту](contracts/link-authorize.md) |
+| `internal/events` | Публикация событий переходов в RabbitMQ по [контракту](contracts/visit-event.md) |
+| `internal/metrics` | Метрики Prometheus |
 | `internal/httpapi` | Маршруты, middleware, обработчики, HTML-страницы (`templates/`), жизненный цикл сервера |
 
-Внешняя Go-зависимость одна — клиент Redis `github.com/redis/go-redis/v9`.
+Внешние Go-зависимости:
+
+| Модуль | Зачем |
+| --- | --- |
+| `github.com/redis/go-redis/v9` | Счётчики неверных паролей |
+| `github.com/rabbitmq/amqp091-go` | Публикация событий (официальный клиент RabbitMQ) |
+| `github.com/prometheus/client_golang` | Метрики |
+| `github.com/getkin/kin-openapi` | Только в тестах: проверка `docs/openapi.yaml` |
 
 ## Запуск в Docker Compose
 
@@ -75,6 +84,11 @@ REDIS_TEST_ADDR=localhost:6379 RABBITMQ_TEST_URL=amqp://dev:dev@localhost:5672/ 
 exchange `link.events` и временные очереди с автоудалением. Тест
 неотправляемого события пропускается, если к exchange уже привязана чужая
 очередь (общий брокер).
+
+`internal/httpapi/openapi_test.go` проверяет [openapi.yaml](openapi.yaml):
+документ валиден, реальные запросы и ответы обработчика ему соответствуют,
+каждый описанный ответ действительно возникает. Изменили поведение
+endpoint — обновите спецификацию, иначе тест упадёт.
 
 Полный набор проверок, включая golangci-lint, govulncheck и gitleaks, выполняется
 в CI — см. [ci.md](ci.md).
