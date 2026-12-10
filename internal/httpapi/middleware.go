@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -135,7 +136,9 @@ func routeOf(r *http.Request) string {
 	return "unmatched"
 }
 
-// withRecover turns a panic into a 500 response without exposing details.
+// withRecover turns a panic into a 500 response without exposing details:
+// an HTML page on public paths (visitors use a browser) and the JSON error
+// format on service paths under ServicePrefix.
 func withRecover(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -150,7 +153,11 @@ func withRecover(logger *slog.Logger, next http.Handler) http.Handler {
 				slog.String("request_id", RequestIDFromContext(r.Context())),
 				slog.Any("panic", v),
 			)
-			writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error.")
+			if strings.HasPrefix(r.URL.Path, ServicePrefix) {
+				writeError(w, http.StatusInternalServerError, CodeInternalError, "Internal server error.")
+				return
+			}
+			renderMessage(w, http.StatusInternalServerError, pageInternalError)
 		}()
 		next.ServeHTTP(w, r)
 	})

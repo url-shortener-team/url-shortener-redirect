@@ -8,9 +8,12 @@ import (
 	"net/netip"
 )
 
-// HealthPath is the liveness endpoint. Service endpoints live under "/_/"
-// because "_" is not allowed in short codes, so they never collide.
-const HealthPath = "/_/health"
+// ServicePrefix starts the paths of service endpoints. "_" is not allowed
+// in short codes, so service paths never collide with links.
+const ServicePrefix = "/_/"
+
+// HealthPath is the liveness endpoint.
+const HealthPath = ServicePrefix + "health"
 
 // HealthResponse is the body of a successful health check.
 type HealthResponse struct {

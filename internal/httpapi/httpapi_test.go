@@ -133,15 +133,34 @@ func TestRequestID(t *testing.T) {
 	}
 }
 
-func TestRecoverReturns500WithoutDetails(t *testing.T) {
+func panicking(t *testing.T) (http.Handler, *bytes.Buffer) {
+	t.Helper()
 	var buf bytes.Buffer
 	logger := logging.New(&buf, slog.LevelDebug)
-	h := withRequestID(withAccessLog(logger, withRecover(logger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	return withRequestID(withAccessLog(logger, withRecover(logger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("db password is hunter2")
-	}))))
+	})))), &buf
+}
 
+func TestRecoverPublicPathReturnsHTML500(t *testing.T) {
+	h, logs := panicking(t)
 	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+
+	assertHTMLPage(t, rr, http.StatusInternalServerError, "Внутренняя ошибка")
+	if strings.Contains(rr.Body.String(), "hunter2") {
+		t.Fatal("panic value leaked to client")
+	}
+	recs := logRecords(t, logs)
+	if len(recs) != 2 || recs[0]["msg"] != "panic recovered" || recs[1]["status"] != float64(500) || recs[1]["level"] != "ERROR" {
+		t.Fatalf("unexpected logs: %v", recs)
+	}
+}
+
+func TestRecoverServicePathReturnsJSON500(t *testing.T) {
+	h, _ := panicking(t)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, HealthPath, nil))
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d", rr.Code)
@@ -151,10 +170,6 @@ func TestRecoverReturns500WithoutDetails(t *testing.T) {
 	}
 	if got := decode[ErrorResponse](t, rr.Body); got.Code != CodeInternalError {
 		t.Fatalf("body %+v", got)
-	}
-	recs := logRecords(t, &buf)
-	if len(recs) != 2 || recs[0]["msg"] != "panic recovered" || recs[1]["status"] != float64(500) || recs[1]["level"] != "ERROR" {
-		t.Fatalf("unexpected logs: %v", recs)
 	}
 }
 
