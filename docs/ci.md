@@ -2,8 +2,12 @@
 
 Проверки выполняет GitHub Actions. Workflow:
 
-- [ci.yaml](../.github/workflows/ci.yaml) — проверки кода;
-- [pr-title.yaml](../.github/workflows/pr-title.yaml) — проверка заголовка PR.
+- [ci.yaml](../.github/workflows/ci.yaml) — проверки кода, после слияния — тег версии и образ;
+- [pr-title.yaml](../.github/workflows/pr-title.yaml) — проверка заголовка PR;
+- [publish-image.yaml](../.github/workflows/publish-image.yaml) — сборка и публикация образа в GHCR (вызывается из других workflow);
+- [release.yaml](../.github/workflows/release.yaml) — публикация образа для тега, поставленного вручную.
+
+Версии и публикация описаны в [versioning.md](versioning.md).
 
 ## Когда запускается
 
@@ -17,7 +21,8 @@
 
 Проверка заголовка вынесена в отдельный workflow: правка заголовка не должна
 отменять или пропускать уже идущий прогон тестов. Новый push в тот же PR
-отменяет устаревший прогон (`concurrency`).
+отменяет устаревший прогон (`concurrency`). Прогоны push в `main` друг друга
+не отменяют: каждое слияние должно дойти до своего релиза.
 
 ## Jobs
 
@@ -29,6 +34,8 @@
 | `Secrets scan` | gitleaks по всей истории Git; найденные значения в логе скрыты |
 | `Docker build` | Сборка образа и запуск контейнера до статуса `healthy` |
 | `PR title` | Заголовок соответствует `type(scope)!: description` |
+| `Release` | Только push в `main`: ставит тег `vX.Y.Z` по заголовку слитого PR |
+| `Image / Publish image` | Только после нового тега: собирает и публикует образ в GHCR |
 
 Еженедельный запуск нужен для govulncheck: новые уязвимости публикуются
 и без изменений в коде.
@@ -42,7 +49,7 @@ unconvert, usestdlibvars. Форматирование — gofmt и goimports.
 
 ## Обязательные проверки
 
-Все jobs выше обязательны в ruleset `protect-main`: PR нельзя слить,
+Все jobs выше, кроме `Release` и `Image`, обязательны в ruleset `protect-main`: PR нельзя слить,
 пока любая из них не пройдена. Имена проверок в ruleset совпадают с полем
 `name` jobs — при переименовании job нужно обновить ruleset.
 

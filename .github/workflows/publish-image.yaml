@@ -1,0 +1,93 @@
+name: Publish image
+
+# Builds the service image from an exact commit and pushes it to GHCR as
+# X.Y.Z and sha-<commit>. Called by CI after a release tag is created and by
+# release.yaml for tags pushed by people. See docs/ghcr.md.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version without "v", e.g. 1.2.3
+        required: true
+        type: string
+      sha:
+        description: Full SHA of the commit tagged vX.Y.Z
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/url-shortener-team/url-shortener-redirect
+      VERSION: ${{ inputs.version }}
+      SHA: ${{ inputs.sha }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify version, tag and commit
+        run: |
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version '$VERSION' is not X.Y.Z"; exit 1
+          fi
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::'$SHA' is not a full commit SHA"; exit 1
+          fi
+          tagged=$(git rev-parse --verify --quiet "refs/tags/v$VERSION^{commit}" || true)
+          if [ "$tagged" != "$SHA" ] || [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::Tag v$VERSION points to '${tagged:-nothing}', expected $SHA"; exit 1
+          fi
+
+      - name: Build image
+        run: |
+          docker build \
+            --build-arg VERSION="$VERSION" \
+            --build-arg REVISION="$SHA" \
+            --tag "$IMAGE:$VERSION" \
+            --tag "$IMAGE:sha-$SHA" \
+            .
+
+      - name: Check embedded version
+        run: |
+          got=$(docker run --rm "$IMAGE:$VERSION" version)
+          echo "$got"
+          if [ "$got" != "redirect $VERSION ($SHA)" ]; then
+            echo "::error::Binary reports '$got'"; exit 1
+          fi
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Push image
+        run: |
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:sha-$SHA"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          {
+            echo "### Published image"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Version | \`$IMAGE:$VERSION\` |"
+            echo "| Commit | \`$IMAGE:sha-$SHA\` |"
+            echo "| Digest | \`$digest\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

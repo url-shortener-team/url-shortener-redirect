@@ -55,8 +55,8 @@ type(scope)!: description
 
 ## Версии
 
-SemVer, теги `vX.Y.Z`. По примеру auth-репозитория планируется
-автоматический бамп после слияния PR в `main`:
+SemVer, версия хранится только в Git-тегах `vX.Y.Z`. После слияния PR
+в `main` CI сам ставит тег по заголовку PR:
 
 | Заголовок PR | Бамп |
 | --- | --- |
@@ -65,15 +65,17 @@ SemVer, теги `vX.Y.Z`. По примеру auth-репозитория пл�
 | `fix`, `perf`, `refactor`, `chore` | PATCH |
 | `docs`, `test`, `ci`, `build`, `style` | нет |
 
-Каждый бамп создаёт тег и публикует Docker-образ в GHCR.
-**Статус: не реализовано**, появится вместе с CI.
+Каждый бамп создаёт тег и публикует Docker-образ
+`ghcr.io/url-shortener-team/url-shortener-redirect:X.Y.Z`. Следующий PR лучше
+сливать после завершения job `Release` предыдущего. Подробности, первый
+релиз и восстановление после ошибок — [docs/versioning.md](docs/versioning.md).
 
 ## CI
 
 GitHub Actions проверяет каждый PR и push в `main`: golangci-lint и `go vet`,
 `go test -race`, govulncheck, gitleaks, сборку Docker-образа и формат
-заголовка PR. Все проверки обязательны для слияния. Подробности —
-[docs/ci.md](docs/ci.md).
+заголовка PR. Все проверки обязательны для слияния. После слияния CI
+ставит тег версии и публикует образ. Подробности — [docs/ci.md](docs/ci.md).
 
 ## Защита main
 

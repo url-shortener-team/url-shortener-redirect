@@ -9,13 +9,14 @@
 
 | Путь | Содержание |
 | --- | --- |
-| `cmd/redirect` | Точка входа: запуск сервера и команда `healthcheck` |
+| `cmd/redirect` | Точка входа: запуск сервера, команды `healthcheck` и `version` |
 | `internal/config` | Загрузка и проверка переменных окружения |
 | `internal/logging` | JSON-логгер `log/slog` |
 | `internal/ratelimit` | Лимит неверных паролей в Redis |
 | `internal/linkclient` | Клиент `authorize` Link Service по [контракту](contracts/link-authorize.md) |
 | `internal/events` | Публикация событий переходов в RabbitMQ по [контракту](contracts/visit-event.md) |
 | `internal/metrics` | Метрики Prometheus |
+| `tools/release` | Расчёт следующей версии в CI ([versioning.md](versioning.md)); в сервис не входит |
 | `internal/httpapi` | Маршруты, middleware, обработчики, HTML-страницы (`templates/`), жизненный цикл сервера |
 
 Внешние Go-зависимости:
@@ -97,6 +98,8 @@ endpoint — обновите спецификацию, иначе тест уп
 
 ```bash
 docker build -t url-shortener-redirect:dev .
+# с версией, как в релизе:
+docker build --build-arg VERSION=0.1.0 --build-arg REVISION=$(git rev-parse HEAD) -t url-shortener-redirect:0.1.0 .
 docker run --rm -p 127.0.0.1:8080:8080 --env-file .env url-shortener-redirect:dev
 ```
 

@@ -116,6 +116,15 @@ func (m *Metrics) VisitEvent(outcome string) {
 // VisitEventUnroutable counts an event the broker returned as unroutable.
 func (m *Metrics) VisitEventUnroutable() { m.unroutable.Inc() }
 
+// SetBuildInfo registers redirect_build_info{version,revision} = 1.
+func (m *Metrics) SetBuildInfo(version, revision string) {
+	m.registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name:        "redirect_build_info",
+		Help:        "Version and Git revision of the running build; always 1.",
+		ConstLabels: prometheus.Labels{"version": version, "revision": revision},
+	}, func() float64 { return 1 }))
+}
+
 // TrackUp registers a gauge redirect_dependency_up{dependency} that is 1
 // while up() returns true. It is evaluated on every scrape.
 func (m *Metrics) TrackUp(dependency string, up func() bool) {

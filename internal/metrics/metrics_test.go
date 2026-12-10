@@ -31,6 +31,7 @@ func TestMetricsExposed(t *testing.T) {
 	m.VisitEventUnroutable()
 	up := true
 	m.TrackUp(DependencyRabbitMQ, func() bool { return up })
+	m.SetBuildInfo("1.2.3", "abc123")
 
 	out := scrape(t, m)
 	for _, want := range []string{
@@ -42,6 +43,7 @@ func TestMetricsExposed(t *testing.T) {
 		`redirect_visit_events_total{outcome="published"} 1`,
 		`redirect_visit_events_unroutable_total 1`,
 		`redirect_dependency_up{dependency="rabbitmq"} 1`,
+		`redirect_build_info{revision="abc123",version="1.2.3"} 1`,
 		`go_goroutines`,
 	} {
 		if !strings.Contains(out, want) {

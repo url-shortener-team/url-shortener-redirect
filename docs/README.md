@@ -7,6 +7,7 @@
 | [configuration.md](configuration.md) | Переменные окружения, логи, служебные endpoints, метрики | Реализовано |
 | [development.md](development.md) | Структура кода, запуск, проверки, Docker | Реализовано |
 | [ci.md](ci.md) | Workflow, jobs, обязательные проверки, версии инструментов | Реализовано |
+| [versioning.md](versioning.md) | Версии по заголовку PR, теги, образ в GHCR | Реализовано |
 | [design.md](design.md) | Публичное поведение, служебные пути, логи и метрики | Реализовано |
 | [openapi.yaml](openapi.yaml) | OpenAPI 3.0 публичных и служебных endpoints | Реализовано, проверяется тестом |
 | [contracts/link-authorize.md](contracts/link-authorize.md) | Разрешение перехода, межсервисная аутентификация, rate limiting | Согласовано |

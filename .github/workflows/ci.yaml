@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# PR runs replace each other. Push runs on main are never cancelled: each
+# merge must reach its own release step.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
@@ -184,3 +186,99 @@ jobs:
       - name: Remove container
         if: always()
         run: docker rm --force redirect-ci || true
+
+  # After a merge into main: tag the merge commit with the next version
+  # (docs/versioning.md). The version lives only in Git tags, so nothing is
+  # pushed to the protected main branch.
+  release:
+    name: Release
+    needs: [lint, test, vulncheck, secrets-scan, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One release at a time, so that each sees the previous tag.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write # push the tag
+      pull-requests: read # find the merged PR
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+      version: ${{ steps.release.outputs.version }}
+    env:
+      SHA: ${{ github.sha }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0 # tags and history for the latest version
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Compute version and push tag
+        id: release
+        # PR data is read from files, never interpolated into the script.
+        run: |
+          existing=$(git tag --points-at "$SHA" --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          if [ -n "$existing" ]; then
+            if [ "$(echo "$existing" | wc -l)" -ne 1 ]; then
+              echo "::error::Several version tags point to $SHA: $existing"; exit 1
+            fi
+            echo "Re-run: $existing already points to $SHA."
+            { echo "released=true"; echo "version=${existing#v}"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          gh api "repos/$REPO/commits/$SHA/pulls" > prs.json
+          jq --arg sha "$SHA" --arg repo "$REPO" \
+            '[.[] | select(.merged_at != null and .base.ref == "main"
+                           and .base.repo.full_name == $repo and .merge_commit_sha == $sha)]' \
+            prs.json > merged.json
+          count=$(jq length merged.json)
+          if [ "$count" -eq 0 ]; then
+            echo "No merged pull request for $SHA: no release."
+            echo "released=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$count" -gt 1 ]; then
+            echo "::error::$count merged pull requests for $SHA"; exit 1
+          fi
+          jq '.[0]' merged.json > pr.json
+          pr=$(jq -r .number pr.json)
+
+          latest=$(git tag --merged "$SHA" --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          go run ./tools/release next -latest "$latest" -pr pr.json > result.json
+          bump=$(jq -r .bump result.json)
+          echo "PR #$pr, latest tag '${latest:-none}', bump $bump."
+          if [ "$bump" = none ]; then
+            echo "released=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          tag=$(jq -r .tag result.json)
+          if git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null; then
+            echo "::error::Tag $tag already exists on another commit"; exit 1
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag --annotate "$tag" --message "Release $tag (#$pr)" "$SHA"
+          git push origin "refs/tags/$tag"
+          echo "Tagged $SHA as $tag." >> "$GITHUB_STEP_SUMMARY"
+          { echo "released=true"; echo "version=$(jq -r .version result.json)"; } >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Image
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-image.yaml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      sha: ${{ github.sha }}
