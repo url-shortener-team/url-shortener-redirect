@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -22,6 +23,31 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// Link configures calls to Link Service.
 	Link LinkConfig
+	// Redis configures the store of unlock attempt counters.
+	Redis RedisConfig
+	// Unlock configures brute-force protection of password-protected links.
+	Unlock UnlockConfig
+	// TrustedProxies are networks whose X-Forwarded-For header is trusted
+	// when determining the client IP.
+	TrustedProxies []netip.Prefix
+}
+
+// RedisConfig configures the Redis client.
+type RedisConfig struct {
+	// Addr is host:port.
+	Addr string
+	// Password is optional.
+	Password Secret
+	// Timeout limits dial, read and write of a single operation.
+	Timeout time.Duration
+}
+
+// UnlockConfig sets the limit of wrong passwords per short code and client IP:
+// MaxAttempts failures within Window block further attempts for Block.
+type UnlockConfig struct {
+	MaxAttempts int
+	Window      time.Duration
+	Block       time.Duration
 }
 
 // LinkConfig configures the internal client of Link Service.
@@ -58,6 +84,11 @@ const (
 	defaultLogLevel        = "info"
 	defaultShutdownTimeout = 10 * time.Second
 	defaultLinkTimeout     = time.Second
+	defaultRedisPort       = "6379"
+	defaultRedisTimeout    = 200 * time.Millisecond
+	defaultUnlockAttempts  = 5
+	defaultUnlockWindow    = 15 * time.Minute
+	defaultUnlockBlock     = 15 * time.Minute
 )
 
 // Load reads the configuration using lookup, which has the semantics of
@@ -115,6 +146,37 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Link.Timeout = duration("LINK_SERVICE_TIMEOUT", defaultLinkTimeout)
 
+	redisHost := get("REDIS_HOST", "")
+	if redisHost == "" {
+		errs = append(errs, errors.New("REDIS_HOST: required"))
+	}
+	cfg.Redis.Addr = net.JoinHostPort(redisHost, get("REDIS_PORT", defaultRedisPort))
+	if redisHost != "" {
+		if err := validateAddr(cfg.Redis.Addr); err != nil {
+			errs = append(errs, fmt.Errorf("REDIS_PORT: %w", err))
+		}
+	}
+	cfg.Redis.Password = Secret(get("REDIS_PASSWORD", ""))
+	cfg.Redis.Timeout = duration("REDIS_TIMEOUT", defaultRedisTimeout)
+
+	cfg.Unlock.MaxAttempts = defaultUnlockAttempts
+	if raw := get("UNLOCK_MAX_ATTEMPTS", ""); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("UNLOCK_MAX_ATTEMPTS: must be a positive integer, got %q", raw))
+		} else {
+			cfg.Unlock.MaxAttempts = n
+		}
+	}
+	cfg.Unlock.Window = duration("UNLOCK_WINDOW", defaultUnlockWindow)
+	cfg.Unlock.Block = duration("UNLOCK_BLOCK", defaultUnlockBlock)
+
+	proxies, err := parsePrefixes(get("TRUSTED_PROXIES", ""))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %w", err))
+	}
+	cfg.TrustedProxies = proxies
+
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)
 	}
@@ -131,6 +193,28 @@ func validateAddr(addr string) error {
 		return fmt.Errorf("invalid port %q", port)
 	}
 	return nil
+}
+
+// parsePrefixes parses a comma-separated list of CIDRs or single IPs.
+func parsePrefixes(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for item := range strings.SplitSeq(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(item); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, fmt.Errorf("invalid CIDR or IP %q", item)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 func validateBaseURL(raw string) error {

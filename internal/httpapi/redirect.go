@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 )
@@ -23,11 +24,16 @@ const (
 	resultGone             = "gone"
 	resultError            = "error"
 	resultMethodNotAllowed = "method_not_allowed"
+	resultPasswordInvalid  = "password_invalid"
+	resultRateLimited      = "rate_limited"
+	resultBadRequest       = "bad_request"
 )
 
 type redirectHandler struct {
-	logger *slog.Logger
-	link   Authorizer
+	logger  *slog.Logger
+	link    Authorizer
+	limiter UnlockLimiter
+	trusted []netip.Prefix
 }
 
 // validShortCode reports whether s matches [A-Za-z0-9]{3,32} (spec 4.4).
@@ -71,6 +77,15 @@ func (h *redirectHandler) get(w http.ResponseWriter, r *http.Request) {
 			slog.String("request_id", RequestIDFromContext(r.Context())))
 		setResult(r, resultForm)
 		renderPasswordForm(w, http.StatusOK, code, "")
+	default:
+		h.respondUnavailableLink(w, r, d)
+	}
+}
+
+// respondUnavailableLink answers outcomes shared by GET and unlock:
+// not found, gone, or an unexpected outcome.
+func (h *redirectHandler) respondUnavailableLink(w http.ResponseWriter, r *http.Request, d linkclient.Decision) {
+	switch d.Outcome {
 	case linkclient.NotFound:
 		setResult(r, resultNotFound)
 		renderMessage(w, http.StatusNotFound, pageNotFound)
@@ -78,7 +93,7 @@ func (h *redirectHandler) get(w http.ResponseWriter, r *http.Request) {
 		setResult(r, resultGone)
 		renderMessage(w, http.StatusGone, pageGone)
 	default:
-		h.linkFailure(w, r, errors.New("unknown authorize outcome: "+d.Outcome.String()))
+		h.linkFailure(w, r, errors.New("unexpected authorize outcome: "+d.Outcome.String()))
 	}
 }
 

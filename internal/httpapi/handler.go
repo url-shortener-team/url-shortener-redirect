@@ -5,6 +5,7 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"net/netip"
 )
 
 // HealthPath is the liveness endpoint. Service endpoints live under "/_/"
@@ -16,15 +17,29 @@ type HealthResponse struct {
 	Status string `json:"status"`
 }
 
+// Deps are the dependencies of the HTTP layer.
+type Deps struct {
+	// Link decides on transitions (Link Service client). Required.
+	Link Authorizer
+	// Limiter limits wrong password attempts. Required.
+	Limiter UnlockLimiter
+	// TrustedProxies may set X-Forwarded-For.
+	TrustedProxies []netip.Prefix
+}
+
 // NewHandler builds the root HTTP handler with all routes and middleware.
-// link decides on transitions (Link Service client).
-func NewHandler(logger *slog.Logger, link Authorizer) http.Handler {
-	rh := &redirectHandler{logger: logger, link: link}
+// It panics if a required dependency is missing.
+func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
+	if deps.Link == nil || deps.Limiter == nil {
+		panic("httpapi.NewHandler: Link and Limiter are required")
+	}
+	rh := &redirectHandler{logger: logger, link: deps.Link, limiter: deps.Limiter, trusted: deps.TrustedProxies}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+HealthPath, handleHealth)
 	mux.HandleFunc("GET /{code}", rh.get)
 	mux.HandleFunc("HEAD /{code}", rh.head)
+	mux.HandleFunc("POST /{code}/unlock", rh.unlock)
 	mux.HandleFunc("/", handleNotFound)
 
 	var h http.Handler = mux
