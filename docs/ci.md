@@ -24,7 +24,7 @@
 | Job | Что проверяет |
 | --- | --- |
 | `Lint` | `go mod tidy -diff`, `go vet`, golangci-lint по [.golangci.yml](../.golangci.yml) |
-| `Unit tests` | `go test -race` с покрытием, включая тесты на Redis (сервис-контейнер `redis:8-alpine`, `REDIS_TEST_ADDR`); сводка покрытия — в Summary прогона |
+| `Unit tests` | `go test -race` с покрытием, включая тесты на Redis и RabbitMQ (сервис-контейнеры `redis:8-alpine` и `rabbitmq:4-alpine`, `REDIS_TEST_ADDR`, `RABBITMQ_TEST_URL`); сводка покрытия — в Summary прогона |
 | `Vulnerability check` | govulncheck: известные уязвимости в зависимостях и стандартной библиотеке (Go берётся последний патч) |
 | `Secrets scan` | gitleaks по всей истории Git; найденные значения в логе скрыты |
 | `Docker build` | Сборка образа и запуск контейнера до статуса `healthy` |

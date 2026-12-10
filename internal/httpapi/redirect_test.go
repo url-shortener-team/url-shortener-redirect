@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
@@ -297,5 +298,75 @@ func TestNoCacheRevocationAppliesImmediately(t *testing.T) {
 	}
 	if link.callCount() != 4 {
 		t.Fatalf("every request must reach Link Service, got %d calls for 4 requests", link.callCount())
+	}
+}
+
+func TestGetPublishesVisitAfterRedirect(t *testing.T) {
+	link := &stubLink{decision: linkclient.Decision{Outcome: linkclient.Allowed, LinkID: "link-1", OriginalURL: "https://x.test"}}
+	ev := &stubEvents{}
+	h := NewHandler(logging.New(io.Discard, slog.LevelInfo), Deps{Link: link, Limiter: &stubLimiter{}, Events: ev})
+
+	rr := httptest.NewRecorder()
+	ev.onPublish = func() {
+		// The visitor already has the redirect when the event is published.
+		if !rr.Flushed || rr.Code != http.StatusFound || rr.Header().Get("Location") != "https://x.test" {
+			t.Errorf("response not sent before publish: flushed=%v code=%d", rr.Flushed, rr.Code)
+		}
+	}
+	before := time.Now()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+
+	v := ev.published()
+	if len(v) != 1 {
+		t.Fatalf("published %d events, want 1", len(v))
+	}
+	if v[0].LinkID != "link-1" || v[0].RequestID == "" || v[0].RequestID != rr.Header().Get(RequestIDHeader) {
+		t.Fatalf("visit %+v", v[0])
+	}
+	if v[0].VisitedAt.Before(before) || v[0].VisitedAt.After(time.Now()) {
+		t.Fatalf("visited_at %v out of request window", v[0].VisitedAt)
+	}
+}
+
+func TestGetPublishesNothingWithoutRedirect(t *testing.T) {
+	for _, d := range []linkclient.Decision{
+		{Outcome: linkclient.PasswordRequired},
+		{Outcome: linkclient.NotFound},
+		{Outcome: linkclient.Gone, Reason: "link_revoked"},
+	} {
+		ev := &stubEvents{}
+		h := NewHandler(logging.New(io.Discard, slog.LevelInfo), Deps{Link: &stubLink{decision: d}, Limiter: &stubLimiter{}, Events: ev})
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+		if n := len(ev.published()); n != 0 {
+			t.Fatalf("%s: published %d events", d.Outcome, n)
+		}
+	}
+	ev := &stubEvents{}
+	h := NewHandler(logging.New(io.Discard, slog.LevelInfo), Deps{Link: &stubLink{err: linkclient.ErrUnavailable}, Limiter: &stubLimiter{}, Events: ev})
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+	if n := len(ev.published()); n != 0 {
+		t.Fatalf("link failure: published %d events", n)
+	}
+}
+
+func TestGetPublishFailureStillRedirects(t *testing.T) {
+	var logs bytes.Buffer
+	link := &stubLink{decision: linkclient.Decision{Outcome: linkclient.Allowed, LinkID: "link-1", OriginalURL: "https://x.test"}}
+	ev := &stubEvents{err: errors.New("rabbitmq not connected")}
+	h := NewHandler(logging.New(&logs, slog.LevelDebug), Deps{Link: link, Limiter: &stubLimiter{}, Events: ev})
+
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/Abc123", nil))
+	if rr.Code != http.StatusFound {
+		t.Fatalf("status %d", rr.Code)
+	}
+	var lost bool
+	for _, r := range logRecords(t, &logs) {
+		if r["msg"] == "visit event lost" && r["level"] == "WARN" && r["link_id"] == "link-1" && r["error"] == "rabbitmq not connected" {
+			lost = true
+		}
+	}
+	if !lost {
+		t.Fatalf("lost event not logged: %s", logs.String())
 	}
 }

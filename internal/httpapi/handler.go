@@ -26,6 +26,10 @@ type Deps struct {
 	Link Authorizer
 	// Limiter limits wrong password attempts. Required.
 	Limiter UnlockLimiter
+	// Events publishes successful visits. Required.
+	Events VisitPublisher
+	// Readiness lists the dependencies checked by /_/ready.
+	Readiness []ReadinessCheck
 	// TrustedProxies may set X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 }
@@ -33,13 +37,20 @@ type Deps struct {
 // NewHandler builds the root HTTP handler with all routes and middleware.
 // It panics if a required dependency is missing.
 func NewHandler(logger *slog.Logger, deps Deps) http.Handler {
-	if deps.Link == nil || deps.Limiter == nil {
-		panic("httpapi.NewHandler: Link and Limiter are required")
+	if deps.Link == nil || deps.Limiter == nil || deps.Events == nil {
+		panic("httpapi.NewHandler: Link, Limiter and Events are required")
 	}
-	rh := &redirectHandler{logger: logger, link: deps.Link, limiter: deps.Limiter, trusted: deps.TrustedProxies}
+	rh := &redirectHandler{
+		logger:  logger,
+		link:    deps.Link,
+		limiter: deps.Limiter,
+		events:  deps.Events,
+		trusted: deps.TrustedProxies,
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+HealthPath, handleHealth)
+	mux.HandleFunc("GET "+ReadyPath, readyHandler(logger, deps.Readiness))
 	mux.HandleFunc("GET /{code}", rh.get)
 	mux.HandleFunc("HEAD /{code}", rh.head)
 	mux.HandleFunc("POST /{code}/unlock", rh.unlock)

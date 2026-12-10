@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/url-shortener-team/url-shortener-redirect/internal/config"
+	"github.com/url-shortener-team/url-shortener-redirect/internal/events"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/httpapi"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
@@ -66,9 +67,25 @@ func run(args []string) int {
 	}
 	cancelPing()
 
+	// RabbitMQ is not critical either: the publisher connects in the
+	// background and redirects work while it is down (events are lost).
+	// Close runs after Serve, which waits for in-flight handlers and so for
+	// their publishes.
+	publisher := events.NewPublisher(cfg.RabbitMQ, logger)
+	defer func() {
+		if err := publisher.Close(); err != nil {
+			logger.Warn("rabbitmq publisher close failed", slog.String("error", err.Error()))
+		}
+	}()
+
 	handler := httpapi.NewHandler(logger, httpapi.Deps{
-		Link:           linkclient.New(cfg.Link),
-		Limiter:        limiter,
+		Link:    linkclient.New(cfg.Link),
+		Limiter: limiter,
+		Events:  publisher,
+		Readiness: []httpapi.ReadinessCheck{
+			{Name: "redis", Check: limiter.Ping},
+			{Name: "rabbitmq", Check: func(context.Context) error { return publisher.Ready() }},
+		},
 		TrustedProxies: cfg.TrustedProxies,
 	})
 	srv := httpapi.NewServer(cfg.HTTPAddr, handler, logger)
@@ -77,6 +94,8 @@ func run(args []string) int {
 		slog.String("link_service_url", cfg.Link.BaseURL),
 		slog.String("link_service_timeout", cfg.Link.Timeout.String()),
 		slog.String("redis_addr", cfg.Redis.Addr),
+		slog.String("rabbitmq_addr", cfg.RabbitMQ.Addr),
+		slog.String("rabbitmq_publish_timeout", cfg.RabbitMQ.PublishTimeout.String()),
 		slog.Int("unlock_max_attempts", cfg.Unlock.MaxAttempts),
 		slog.String("unlock_window", cfg.Unlock.Window.String()),
 		slog.String("unlock_block", cfg.Unlock.Block.String()),

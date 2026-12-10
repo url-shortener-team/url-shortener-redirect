@@ -1,7 +1,7 @@
 # Проектирование Redirect Service
 
-**Статус:** реализованы `GET /_/health`, `GET /{short_code}` и
-`POST /{short_code}/unlock` (кроме публикации события — issue #6); остальное — план. Настройки — [configuration.md](configuration.md).
+**Статус:** реализованы `GET /_/health`, `GET /_/ready`, `GET /{short_code}`,
+`POST /{short_code}/unlock` и публикация события перехода; метрики — план (issue #7). Настройки — [configuration.md](configuration.md).
 
 ## Публичные endpoints
 
@@ -13,7 +13,8 @@
    передав `X-Request-ID`.
 3. По ответу:
    - 200 → `302 Found`, `Location: <original_url>`, без тела;
-     опубликовать [событие](contracts/visit-event.md) (**план, issue #6**);
+     после отправки 302 опубликовать [событие](contracts/visit-event.md);
+     сбой брокера ответ не меняет, потерянное событие — предупреждение в логе;
    - `password_required` → 200, HTML-форма пароля с `action="/{short_code}/unlock"`;
    - 404 `link_not_found` → 404 HTML; любой 410 → 410 HTML (причина посетителю не раскрывается);
    - сбой, таймаут, неверный сервисный токен, некорректный ответ Link → 503 HTML,
@@ -72,11 +73,17 @@ IP клиента — адрес TCP-соединения. `X-Forwarded-For` у�
 | Путь | Назначение | Ответ |
 | --- | --- | --- |
 | `GET /_/health` | Liveness: процесс отвечает (**реализовано**) | 200 `{"status":"ok"}` |
-| `GET /_/ready` | Readiness: есть соединение с RabbitMQ и Redis | 200 или 503 `{"code":"service_unavailable",...}` |
+| `GET /_/ready` | Readiness: Redis отвечает и есть соединение с RabbitMQ (**реализовано**) | 200 `{"status":"ok","checks":{...}}` или 503 `{"code":"service_unavailable","message":...,"checks":{...}}` |
 | `GET /_/metrics` | Метрики в формате Prometheus | text |
 
-Link Service в readiness не проверяется, чтобы его сбой не каскадировал
-перезапуском Redirect; сбой Link виден в метриках и логах.
+`checks` — состояние каждой зависимости: `ok` или `unavailable`; причина
+пишется только в лог. Проверки идут параллельно с общим таймаутом 2 с.
+Без Redis и RabbitMQ переходы продолжают работать (fail open), поэтому
+readiness — сигнал для мониторинга, а Docker healthcheck проверяет только
+`/_/health`. Link Service в readiness не проверяется, чтобы его сбой не
+каскадировал на Redirect; сбой Link виден в логах (метрики — #7).
+Успешные проверки health/ready логируются на уровне `debug`, неуспешный
+ready — `warn`.
 
 ## Логи и метрики
 
@@ -100,7 +107,7 @@ Link Service в readiness не проверяется, чтобы его сбо�
 | `LINK_SERVICE_URL` | Базовый URL Link Service во внутренней сети | `http://link-service:8000` |
 | `LINK_SERVICE_TIMEOUT` | Таймаут вызова `authorize` | `1s` |
 | `INTERNAL_SERVICE_TOKEN` | Межсервисный секрет | — |
-| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Брокер | `rabbitmq`, `5672` |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST` | Брокер | `rabbitmq`, `5672`, `/` |
 | `RABBITMQ_PUBLISH_TIMEOUT` | Таймаут публикации с подтверждением | `500ms` |
 | `REDIS_HOST`, `REDIS_PORT` | Счётчики rate limiting | `redis`, `6379` |
 | `UNLOCK_MAX_ATTEMPTS`, `UNLOCK_WINDOW`, `UNLOCK_BLOCK` | Параметры rate limiting | `5`, `15m`, `15m` |

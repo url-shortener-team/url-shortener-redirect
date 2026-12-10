@@ -27,6 +27,8 @@ type Config struct {
 	Redis RedisConfig
 	// Unlock configures brute-force protection of password-protected links.
 	Unlock UnlockConfig
+	// RabbitMQ configures publishing of visit events.
+	RabbitMQ RabbitMQConfig
 	// TrustedProxies are networks whose X-Forwarded-For header is trusted
 	// when determining the client IP.
 	TrustedProxies []netip.Prefix
@@ -40,6 +42,19 @@ type RedisConfig struct {
 	Password Secret
 	// Timeout limits dial, read and write of a single operation.
 	Timeout time.Duration
+}
+
+// RabbitMQConfig configures the connection used to publish visit events.
+type RabbitMQConfig struct {
+	// Addr is host:port.
+	Addr string
+	// User and Password authenticate the connection.
+	User     string
+	Password Secret
+	// VHost is the virtual host, "/" by default.
+	VHost string
+	// PublishTimeout limits waiting for the broker confirmation of one event.
+	PublishTimeout time.Duration
 }
 
 // UnlockConfig sets the limit of wrong passwords per short code and client IP:
@@ -89,6 +104,9 @@ const (
 	defaultUnlockAttempts  = 5
 	defaultUnlockWindow    = 15 * time.Minute
 	defaultUnlockBlock     = 15 * time.Minute
+	defaultRabbitPort      = "5672"
+	defaultRabbitVHost     = "/"
+	defaultPublishTimeout  = 500 * time.Millisecond
 )
 
 // Load reads the configuration using lookup, which has the semantics of
@@ -170,6 +188,27 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Unlock.Window = duration("UNLOCK_WINDOW", defaultUnlockWindow)
 	cfg.Unlock.Block = duration("UNLOCK_BLOCK", defaultUnlockBlock)
+
+	rabbitHost := get("RABBITMQ_HOST", "")
+	if rabbitHost == "" {
+		errs = append(errs, errors.New("RABBITMQ_HOST: required"))
+	}
+	cfg.RabbitMQ.Addr = net.JoinHostPort(rabbitHost, get("RABBITMQ_PORT", defaultRabbitPort))
+	if rabbitHost != "" {
+		if err := validateAddr(cfg.RabbitMQ.Addr); err != nil {
+			errs = append(errs, fmt.Errorf("RABBITMQ_PORT: %w", err))
+		}
+	}
+	cfg.RabbitMQ.User = get("RABBITMQ_USER", "")
+	if cfg.RabbitMQ.User == "" {
+		errs = append(errs, errors.New("RABBITMQ_USER: required"))
+	}
+	cfg.RabbitMQ.Password = Secret(get("RABBITMQ_PASSWORD", ""))
+	if cfg.RabbitMQ.Password == "" {
+		errs = append(errs, errors.New("RABBITMQ_PASSWORD: required"))
+	}
+	cfg.RabbitMQ.VHost = get("RABBITMQ_VHOST", defaultRabbitVHost)
+	cfg.RabbitMQ.PublishTimeout = duration("RABBITMQ_PUBLISH_TIMEOUT", defaultPublishTimeout)
 
 	proxies, err := parsePrefixes(get("TRUSTED_PROXIES", ""))
 	if err != nil {

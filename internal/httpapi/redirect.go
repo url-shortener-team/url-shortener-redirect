@@ -6,9 +6,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"time"
 
+	"github.com/url-shortener-team/url-shortener-redirect/internal/events"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 )
+
+// VisitPublisher sends visit events to Link Service. It is implemented by
+// events.Publisher; see docs/contracts/visit-event.md.
+type VisitPublisher interface {
+	Publish(ctx context.Context, v events.Visit) (eventID string, err error)
+}
 
 // Authorizer decides whether a transition is allowed. It is implemented by
 // linkclient.Client; see docs/contracts/link-authorize.md.
@@ -33,6 +41,7 @@ type redirectHandler struct {
 	logger  *slog.Logger
 	link    Authorizer
 	limiter UnlockLimiter
+	events  VisitPublisher
 	trusted []netip.Prefix
 }
 
@@ -66,8 +75,7 @@ func (h *redirectHandler) get(w http.ResponseWriter, r *http.Request) {
 
 	switch d.Outcome {
 	case linkclient.Allowed:
-		setResult(r, resultRedirect)
-		redirect(w, d.OriginalURL)
+		h.allow(w, r, d)
 	case linkclient.PasswordRequired:
 		setResult(r, resultForm)
 		renderPasswordForm(w, http.StatusOK, code, "")
@@ -122,6 +130,32 @@ func (h *redirectHandler) linkFailure(w http.ResponseWriter, r *http.Request, er
 		slog.String("error", err.Error()),
 	)
 	renderMessage(w, http.StatusServiceUnavailable, pageUnavailable)
+}
+
+// allow completes an allowed transition: 302 to the original URL, then the
+// visit event. The response is flushed before publishing, so the visitor is
+// never delayed by the broker (spec 7.2).
+func (h *redirectHandler) allow(w http.ResponseWriter, r *http.Request, d linkclient.Decision) {
+	visitedAt := time.Now()
+	setResult(r, resultRedirect)
+	redirect(w, d.OriginalURL)
+	_ = http.NewResponseController(w).Flush() // best effort; the 302 is complete anyway
+
+	// The client may disconnect after the redirect; the event must still go out.
+	ctx := context.WithoutCancel(r.Context())
+	requestID := RequestIDFromContext(ctx)
+	eventID, err := h.events.Publish(ctx, events.Visit{LinkID: d.LinkID, VisitedAt: visitedAt, RequestID: requestID})
+	if err != nil {
+		h.logger.WarnContext(ctx, "visit event lost",
+			slog.String("request_id", requestID),
+			slog.String("link_id", d.LinkID),
+			slog.String("event_id", eventID),
+			slog.String("error", err.Error()))
+		return
+	}
+	h.logger.DebugContext(ctx, "visit event published",
+		slog.String("request_id", requestID),
+		slog.String("event_id", eventID))
 }
 
 // redirect answers 302 Found. 301 is never used: browsers cache it and
