@@ -30,8 +30,8 @@ const maxUnlockBody = 4 << 10
 
 // Messages shown above the password form.
 const (
-	msgEnterSecret = "Введите пароль."
-	msgWrongSecret = "Неверный пароль."
+	formHintEmpty = "Введите пароль."
+	formHintWrong = "Неверный пароль."
 )
 
 // unlock handles POST /{short_code}/unlock: checks the password through
@@ -59,7 +59,7 @@ func (h *redirectHandler) unlock(w http.ResponseWriter, r *http.Request) {
 	password := r.PostForm.Get("password")
 	if password == "" {
 		setResult(r, resultForm)
-		renderPasswordForm(w, http.StatusUnauthorized, code, msgEnterSecret)
+		renderPasswordForm(w, http.StatusUnauthorized, code, formHintEmpty)
 		return
 	}
 
@@ -95,13 +95,13 @@ func (h *redirectHandler) unlock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		setResult(r, resultPasswordInvalid)
-		renderPasswordForm(w, http.StatusUnauthorized, code, msgWrongSecret)
+		renderPasswordForm(w, http.StatusUnauthorized, code, formHintWrong)
 	case linkclient.PasswordRequired:
 		// Not expected with a password; never redirect.
 		h.logger.WarnContext(r.Context(), "link service returned password_required with password",
 			slog.String("request_id", RequestIDFromContext(r.Context())))
 		setResult(r, resultForm)
-		renderPasswordForm(w, http.StatusUnauthorized, code, msgEnterSecret)
+		renderPasswordForm(w, http.StatusUnauthorized, code, formHintEmpty)
 	default:
 		h.respondUnavailableLink(w, r, d)
 	}

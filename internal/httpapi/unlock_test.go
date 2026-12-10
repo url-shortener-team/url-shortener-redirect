@@ -135,7 +135,7 @@ func TestUnlockWrongPassword(t *testing.T) {
 	lim := &stubLimiter{}
 	rr, logs := postUnlock(t, unlockCase{link: link, limiter: lim, body: form(testPassword)})
 
-	assertHTMLPage(t, rr, http.StatusUnauthorized, msgWrongSecret)
+	assertHTMLPage(t, rr, http.StatusUnauthorized, formHintWrong)
 	if !strings.Contains(rr.Body.String(), `action="/Abc123/unlock"`) {
 		t.Fatal("form must be shown again")
 	}
@@ -194,7 +194,7 @@ func TestUnlockEmptyOrMissingPassword(t *testing.T) {
 			c.link = &stubLink{decision: linkclient.Decision{Outcome: linkclient.Allowed, OriginalURL: "https://x.test"}}
 			c.limiter = &stubLimiter{}
 			rr, logs := postUnlock(t, c)
-			assertHTMLPage(t, rr, http.StatusUnauthorized, msgEnterSecret)
+			assertHTMLPage(t, rr, http.StatusUnauthorized, formHintEmpty)
 			if c.link.callCount() != 0 || len(c.limiter.ops()) != 0 {
 				t.Fatalf("no calls expected: link %d, limiter %v", c.link.callCount(), c.limiter.ops())
 			}
@@ -239,7 +239,7 @@ func TestUnlockOtherOutcomes(t *testing.T) {
 	}{
 		{"not found", linkclient.Decision{Outcome: linkclient.NotFound}, nil, http.StatusNotFound, "Ссылка не найдена", "not_found"},
 		{"gone", linkclient.Decision{Outcome: linkclient.Gone, Reason: "link_expired"}, nil, http.StatusGone, "Ссылка недоступна", "gone"},
-		{"password required", linkclient.Decision{Outcome: linkclient.PasswordRequired}, nil, http.StatusUnauthorized, msgEnterSecret, "form"},
+		{"password required", linkclient.Decision{Outcome: linkclient.PasswordRequired}, nil, http.StatusUnauthorized, formHintEmpty, "form"},
 		{"link failure", linkclient.Decision{}, fmt.Errorf("%w: boom", linkclient.ErrUnavailable), http.StatusServiceUnavailable, "временно недоступен", "error"},
 	}
 	for _, tt := range tests {
@@ -265,7 +265,7 @@ func TestUnlockLimiterUnavailableFailsOpen(t *testing.T) {
 		link := &stubLink{decision: linkclient.Decision{Outcome: linkclient.PasswordInvalid}}
 		lim := &stubLimiter{blockedErr: redisDown, failErr: redisDown}
 		rr, logs := postUnlock(t, unlockCase{link: link, limiter: lim, body: form(testPassword)})
-		assertHTMLPage(t, rr, http.StatusUnauthorized, msgWrongSecret)
+		assertHTMLPage(t, rr, http.StatusUnauthorized, formHintWrong)
 		if link.callCount() != 1 {
 			t.Fatal("Link Service must still be asked")
 		}
