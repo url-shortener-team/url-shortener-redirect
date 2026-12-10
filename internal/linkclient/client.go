@@ -121,7 +121,8 @@ func (c *Client) Authorize(ctx context.Context, shortCode string, password *stri
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	body, err := json.Marshal(authorizeRequest{Password: password})
+	// The password is sent to Link Service by contract (internal network, never logged).
+	body, err := json.Marshal(authorizeRequest{Password: password}) //nolint:gosec // G117: intentional, see comment above
 	if err != nil {
 		return Decision{}, fmt.Errorf("%w: encode request: %w", ErrUnavailable, err)
 	}
