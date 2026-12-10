@@ -265,7 +265,20 @@ func TestReconnectAfterConnectionLoss(t *testing.T) {
 	p.mu.RUnlock()
 	_ = conn.Close() // simulate a dropped connection
 
-	waitReady(t, p, 10*time.Second)
+	// Wait for a new connection, not the old one before it is noticed.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		p.mu.RLock()
+		reconnected := p.conn != nil && p.conn != conn
+		p.mu.RUnlock()
+		if reconnected && p.Ready() == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no reconnect: %v", p.Ready())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if _, err := p.Publish(context.Background(), Visit{LinkID: testLinkID, VisitedAt: time.Now()}); err != nil {
 		t.Fatalf("Publish after reconnect: %v", err)
 	}

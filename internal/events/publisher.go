@@ -75,7 +75,7 @@ func (p *Publisher) Ready() error {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	switch {
-	case p.ch == nil:
+	case p.ch == nil || p.ch.IsClosed():
 		return ErrNotConnected
 	case p.blocked:
 		return ErrBlocked
@@ -95,7 +95,7 @@ func (p *Publisher) Publish(ctx context.Context, v Visit) (eventID string, err e
 	p.mu.RLock()
 	ch, blocked := p.ch, p.blocked
 	p.mu.RUnlock()
-	if ch == nil {
+	if ch == nil || ch.IsClosed() {
 		return "", ErrNotConnected
 	}
 	if blocked {
