@@ -80,8 +80,7 @@ func (h *redirectHandler) unlock(w http.ResponseWriter, r *http.Request) {
 		if err := h.limiter.Reset(r.Context(), key); err != nil {
 			h.limiterFailure(r, "reset", err)
 		}
-		setResult(r, resultRedirect)
-		redirect(w, d.OriginalURL)
+		h.allow(w, r, d)
 	case linkclient.PasswordInvalid:
 		block, err := h.limiter.Fail(r.Context(), key)
 		if err != nil {

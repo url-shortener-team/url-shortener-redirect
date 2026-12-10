@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/url-shortener-team/url-shortener-redirect/internal/events"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/linkclient"
 	"github.com/url-shortener-team/url-shortener-redirect/internal/logging"
 )
@@ -58,7 +59,32 @@ func (s *stubLimiter) ops() []string {
 }
 
 func testDeps(link *stubLink) Deps {
-	return Deps{Link: link, Limiter: &stubLimiter{}}
+	return Deps{Link: link, Limiter: &stubLimiter{}, Events: &stubEvents{}}
+}
+
+// stubEvents is a fake VisitPublisher that records visits. onPublish, if
+// set, runs inside Publish (e.g. to inspect the response state).
+type stubEvents struct {
+	mu        sync.Mutex
+	visits    []events.Visit
+	err       error
+	onPublish func()
+}
+
+func (s *stubEvents) Publish(_ context.Context, v events.Visit) (string, error) {
+	if s.onPublish != nil {
+		s.onPublish()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.visits = append(s.visits, v)
+	return "01939f2c-7b1e-7cc4-9a51-3b2f4c8d9e10", s.err
+}
+
+func (s *stubEvents) published() []events.Visit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]events.Visit(nil), s.visits...)
 }
 
 const (
@@ -71,6 +97,7 @@ const (
 type unlockCase struct {
 	link    *stubLink
 	limiter *stubLimiter
+	events  *stubEvents
 	trusted []netip.Prefix
 	path    string
 	body    string
@@ -85,11 +112,14 @@ func postUnlock(t *testing.T, c unlockCase) (*httptest.ResponseRecorder, string)
 	if c.limiter == nil {
 		c.limiter = &stubLimiter{}
 	}
+	if c.events == nil {
+		c.events = &stubEvents{}
+	}
 	if c.path == "" {
 		c.path = "/" + testCode + "/unlock"
 	}
 	var logs bytes.Buffer
-	h := NewHandler(logging.New(&logs, slog.LevelDebug), Deps{Link: c.link, Limiter: c.limiter, TrustedProxies: c.trusted})
+	h := NewHandler(logging.New(&logs, slog.LevelDebug), Deps{Link: c.link, Limiter: c.limiter, Events: c.events, TrustedProxies: c.trusted})
 	req := httptest.NewRequest(http.MethodPost, c.path, strings.NewReader(c.body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if c.setup != nil {
@@ -318,10 +348,35 @@ func TestUnlockOnlyPost(t *testing.T) {
 }
 
 func TestNewHandlerRequiresDeps(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic")
-		}
-	}()
-	NewHandler(slog.Default(), Deps{Link: &stubLink{}})
+	for name, deps := range map[string]Deps{
+		"no limiter": {Link: &stubLink{}, Events: &stubEvents{}},
+		"no events":  {Link: &stubLink{}, Limiter: &stubLimiter{}},
+		"no link":    {Limiter: &stubLimiter{}, Events: &stubEvents{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("expected panic")
+				}
+			}()
+			NewHandler(slog.Default(), deps)
+		})
+	}
+}
+
+func TestUnlockPublishesVisitOnlyOnSuccess(t *testing.T) {
+	ok := &stubEvents{}
+	link := &stubLink{decision: linkclient.Decision{Outcome: linkclient.Allowed, LinkID: "link-1", OriginalURL: "https://x.test"}}
+	if rr, _ := postUnlock(t, unlockCase{link: link, events: ok, body: form(testPassword)}); rr.Code != http.StatusFound {
+		t.Fatalf("status %d", rr.Code)
+	}
+	if v := ok.published(); len(v) != 1 || v[0].LinkID != "link-1" {
+		t.Fatalf("published %+v", v)
+	}
+
+	wrong := &stubEvents{}
+	postUnlock(t, unlockCase{link: &stubLink{decision: linkclient.Decision{Outcome: linkclient.PasswordInvalid}}, events: wrong, body: form(testPassword)})
+	if v := wrong.published(); len(v) != 0 {
+		t.Fatalf("wrong password must not publish, got %+v", v)
+	}
 }
