@@ -46,6 +46,10 @@ LINK_SERVICE_URL=http://link.example:8000 INTERNAL_SERVICE_TOKEN=... docker comp
 curl -i http://localhost:8080/<short_code>   # 302, форма пароля, 404 или 410
 ```
 
+Готовый образ публикуется в GHCR при каждом релизе:
+`ghcr.io/url-shortener-team/url-shortener-redirect:<версия>`
+([versioning.md](docs/versioning.md)).
+
 Без Link Service переходы отвечают 503, остальное работает. Панель RabbitMQ —
 http://localhost:15672 (dev / dev). Остановка: `docker compose down`.
 
@@ -75,6 +79,7 @@ go test -race ./...   # тесты на Redis и RabbitMQ — с REDIS_TEST_ADDR
 | [docs/configuration.md](docs/configuration.md) | Переменные окружения, логи, служебные endpoints, метрики |
 | [docs/development.md](docs/development.md) | Структура, запуск, проверки, Docker |
 | [docs/ci.md](docs/ci.md) | CI и обязательные проверки |
+| [docs/versioning.md](docs/versioning.md) | Версии, теги и образ в GHCR |
 | [docs/design.md](docs/design.md) | Поведение, служебные пути, логи и метрики |
 | [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI-спецификация endpoints |
 | [docs/contracts/link-authorize.md](docs/contracts/link-authorize.md) | Контракт Redirect ↔ Link (согласован) |
