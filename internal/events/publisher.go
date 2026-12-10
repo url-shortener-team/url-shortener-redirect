@@ -49,14 +49,25 @@ type Publisher struct {
 	ch      *amqp.Channel
 	blocked bool
 
+	onUnroutable func()
+
 	inFlight chan struct{}
 	stopCtx  context.Context // cancelled by Close; aborts a dial in progress
 	stopFn   context.CancelFunc
 	stopped  chan struct{}
 }
 
+// Option configures a Publisher.
+type Option func(*Publisher)
+
+// WithUnroutableHook calls f for every event the broker returns because no
+// queue is bound (e.g. to count it in metrics).
+func WithUnroutableHook(f func()) Option {
+	return func(p *Publisher) { p.onUnroutable = f }
+}
+
 // NewPublisher starts connecting in the background and returns immediately.
-func NewPublisher(cfg config.RabbitMQConfig, logger *slog.Logger) *Publisher {
+func NewPublisher(cfg config.RabbitMQConfig, logger *slog.Logger, opts ...Option) *Publisher {
 	stopCtx, stopFn := context.WithCancel(context.Background())
 	p := &Publisher{
 		cfg:      cfg,
@@ -65,6 +76,9 @@ func NewPublisher(cfg config.RabbitMQConfig, logger *slog.Logger) *Publisher {
 		stopCtx:  stopCtx,
 		stopFn:   stopFn,
 		stopped:  make(chan struct{}),
+	}
+	for _, o := range opts {
+		o(p)
 	}
 	go p.run()
 	return p
@@ -265,6 +279,9 @@ func (p *Publisher) connect() (*amqp.Connection, <-chan *amqp.Error, error) {
 				slog.String("event_id", r.MessageId),
 				slog.Int("reply_code", int(r.ReplyCode)),
 				slog.String("reply_text", r.ReplyText))
+			if p.onUnroutable != nil {
+				p.onUnroutable()
+			}
 		}
 	}()
 

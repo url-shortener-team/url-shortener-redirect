@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,10 +67,10 @@ func testBroker(t *testing.T) (config.RabbitMQConfig, string) {
 	}, raw
 }
 
-func startPublisher(t *testing.T, cfg config.RabbitMQConfig) (*Publisher, *syncBuffer) {
+func startPublisher(t *testing.T, cfg config.RabbitMQConfig, opts ...Option) (*Publisher, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
-	p := NewPublisher(cfg, slog.New(slog.NewJSONHandler(logs, nil)))
+	p := NewPublisher(cfg, slog.New(slog.NewJSONHandler(logs, nil)), opts...)
 	t.Cleanup(func() { _ = p.Close() })
 	waitReady(t, p, 10*time.Second)
 	return p, logs
@@ -290,7 +291,8 @@ func TestReconnectAfterConnectionLoss(t *testing.T) {
 
 func TestUnroutableEventIsLogged(t *testing.T) {
 	cfg, _ := testBroker(t)
-	p, logs := startPublisher(t, cfg)
+	var hooked atomic.Int32
+	p, logs := startPublisher(t, cfg, WithUnroutableHook(func() { hooked.Add(1) }))
 
 	// No queue is bound in this test: the broker returns the message.
 	eventID, err := p.Publish(context.Background(), Visit{LinkID: testLinkID, VisitedAt: time.Now()})
@@ -306,6 +308,9 @@ func TestUnroutableEventIsLogged(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "visit event unroutable") {
 		t.Fatalf("logs: %s", logs.String())
+	}
+	if hooked.Load() != 1 {
+		t.Fatalf("unroutable hook called %d times", hooked.Load())
 	}
 }
 
