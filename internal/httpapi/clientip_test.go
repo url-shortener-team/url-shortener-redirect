@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
@@ -28,7 +29,7 @@ func TestClientIP(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest("POST", "/x", nil)
+			r := httptest.NewRequest(http.MethodPost, "/x", nil)
 			r.RemoteAddr = tt.remote
 			for _, v := range tt.xff {
 				r.Header.Add("X-Forwarded-For", v)
@@ -41,7 +42,7 @@ func TestClientIP(t *testing.T) {
 }
 
 func TestClientIPInvalidRemote(t *testing.T) {
-	r := httptest.NewRequest("POST", "/x", nil)
+	r := httptest.NewRequest(http.MethodPost, "/x", nil)
 	r.RemoteAddr = "not-an-ip"
 	if got := clientIP(r, nil); got.IsValid() {
 		t.Fatalf("expected invalid addr, got %s", got)

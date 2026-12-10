@@ -61,7 +61,11 @@ func NewRedisClient(cfg config.RedisConfig, logger *slog.Logger) *redis.Client {
 		ReadTimeout:  cfg.Timeout,
 		WriteTimeout: cfg.Timeout,
 		PoolTimeout:  cfg.Timeout,
-		MaxRetries:   -1, // no retries: a slow Redis must not delay visitors
+		// No retries: a slow or absent Redis must not delay visitors.
+		// MaxRetries covers commands, DialerRetries covers connecting
+		// (go-redis defaults to 5 dial attempts with backoff).
+		MaxRetries:    -1,
+		DialerRetries: 1,
 	})
 }
 

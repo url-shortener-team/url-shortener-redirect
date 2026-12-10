@@ -179,7 +179,8 @@ func TestUnavailableRedisFailsFast(t *testing.T) {
 	if err := l.Reset(context.Background(), "k"); err == nil {
 		t.Fatal("expected error")
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	// Three operations, one dial attempt each, 100ms timeout.
+	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("calls to an unavailable Redis took %v", elapsed)
 	}
 }
