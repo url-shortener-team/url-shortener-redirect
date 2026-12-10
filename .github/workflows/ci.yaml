@@ -152,6 +152,9 @@ jobs:
             --env LINK_SERVICE_URL=http://link-service.invalid \
             --env INTERNAL_SERVICE_TOKEN=ci-smoke-token \
             --env REDIS_HOST=redis.invalid \
+            --env RABBITMQ_HOST=rabbitmq.invalid \
+            --env RABBITMQ_USER=ci \
+            --env RABBITMQ_PASSWORD=ci-smoke-password \
             redirect:ci
           for _ in $(seq 1 30); do
             status=$(docker inspect --format '{{.State.Health.Status}}' redirect-ci)

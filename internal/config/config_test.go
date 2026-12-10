@@ -17,6 +17,9 @@ var required = map[string]string{
 	"LINK_SERVICE_URL":       "http://link-service:8000",
 	"INTERNAL_SERVICE_TOKEN": "s3cr3t-token",
 	"REDIS_HOST":             "redis",
+	"RABBITMQ_HOST":          "rabbitmq",
+	"RABBITMQ_USER":          "app",
+	"RABBITMQ_PASSWORD":      "rabbit-pass",
 }
 
 func env(overrides map[string]string) func(string) (string, bool) {
@@ -45,6 +48,10 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Redis:  RedisConfig{Addr: "redis:6379", Timeout: 200 * time.Millisecond},
 		Unlock: UnlockConfig{MaxAttempts: 5, Window: 15 * time.Minute, Block: 15 * time.Minute},
+		RabbitMQ: RabbitMQConfig{
+			Addr: "rabbitmq:5672", User: "app", Password: "rabbit-pass",
+			VHost: "/", PublishTimeout: 500 * time.Millisecond,
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -106,6 +113,11 @@ func TestLoadInvalidValues(t *testing.T) {
 		{"attempts not a number", map[string]string{"UNLOCK_MAX_ATTEMPTS": "five"}, []string{"UNLOCK_MAX_ATTEMPTS"}},
 		{"window invalid", map[string]string{"UNLOCK_WINDOW": "-1m"}, []string{"UNLOCK_WINDOW"}},
 		{"block invalid", map[string]string{"UNLOCK_BLOCK": "x"}, []string{"UNLOCK_BLOCK"}},
+		{"rabbit host missing", map[string]string{"RABBITMQ_HOST": ""}, []string{"RABBITMQ_HOST: required"}},
+		{"rabbit port invalid", map[string]string{"RABBITMQ_PORT": "0"}, []string{"RABBITMQ_PORT"}},
+		{"rabbit user missing", map[string]string{"RABBITMQ_USER": ""}, []string{"RABBITMQ_USER: required"}},
+		{"rabbit password missing", map[string]string{"RABBITMQ_PASSWORD": ""}, []string{"RABBITMQ_PASSWORD: required"}},
+		{"publish timeout invalid", map[string]string{"RABBITMQ_PUBLISH_TIMEOUT": "-5ms"}, []string{"RABBITMQ_PUBLISH_TIMEOUT"}},
 		{"bad proxy", map[string]string{"TRUSTED_PROXIES": "10.0.0.0/8, nope"}, []string{"TRUSTED_PROXIES", "nope"}},
 		{
 			"all errors reported",
@@ -191,5 +203,24 @@ func TestLoadRedisUnlockAndProxies(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprintf("%+v", cfg), "redis-pass") {
 		t.Fatal("redis password leaked")
+	}
+}
+
+func TestLoadRabbitMQ(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"RABBITMQ_HOST":            "mq.internal",
+		"RABBITMQ_PORT":            "5673",
+		"RABBITMQ_VHOST":           "shortener",
+		"RABBITMQ_PUBLISH_TIMEOUT": "250ms",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := RabbitMQConfig{Addr: "mq.internal:5673", User: "app", Password: "rabbit-pass", VHost: "shortener", PublishTimeout: 250 * time.Millisecond}
+	if cfg.RabbitMQ != want {
+		t.Fatalf("got %+v, want %+v", cfg.RabbitMQ, want)
+	}
+	if strings.Contains(fmt.Sprintf("%+v %#v", cfg, cfg), "rabbit-pass") {
+		t.Fatal("rabbitmq password leaked")
 	}
 }
