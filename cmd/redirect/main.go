@@ -4,6 +4,7 @@
 //
 //	redirect              start the HTTP server
 //	redirect healthcheck  probe the local health endpoint (container healthcheck)
+//	redirect version      print the version and exit
 package main
 
 import (
@@ -25,11 +26,23 @@ import (
 	"github.com/url-shortener-team/url-shortener-redirect/internal/ratelimit"
 )
 
+// Set at build time with -ldflags "-X main.version=... -X main.revision=..."
+// (see Dockerfile); local builds report "dev".
+var (
+	version  = "dev"
+	revision = "unknown"
+)
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Printf("redirect %s (%s)\n", version, revision)
+		return 0
+	}
+
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {
 		logging.New(os.Stderr, slog.LevelInfo).Error("invalid configuration", slog.String("error", err.Error()))
@@ -73,6 +86,7 @@ func run(args []string) int {
 	// Close runs after Serve, which waits for in-flight handlers and so for
 	// their publishes.
 	m := metrics.New()
+	m.SetBuildInfo(version, revision)
 	publisher := events.NewPublisher(cfg.RabbitMQ, logger, events.WithUnroutableHook(m.VisitEventUnroutable))
 	m.TrackUp(metrics.DependencyRabbitMQ, func() bool { return publisher.Ready() == nil })
 	defer func() {
@@ -94,6 +108,8 @@ func run(args []string) int {
 	})
 	srv := httpapi.NewServer(cfg.HTTPAddr, handler, logger)
 	logger.Info("server started",
+		slog.String("version", version),
+		slog.String("revision", revision),
 		slog.String("addr", ln.Addr().String()),
 		slog.String("link_service_url", cfg.Link.BaseURL),
 		slog.String("link_service_timeout", cfg.Link.Timeout.String()),
