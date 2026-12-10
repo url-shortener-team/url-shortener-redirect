@@ -1,0 +1,54 @@
+# Local development: Redirect Service with its own Redis and RabbitMQ.
+# Link Service is not included; set LINK_SERVICE_URL to a running instance
+# (by default the host port 8000). Without it the service starts, health,
+# ready and metrics work, and redirects answer 503.
+#
+#   docker compose up --build -d
+#   curl http://localhost:8080/_/ready
+#   docker compose down
+#
+# The end-to-end environment with all services is a separate task (#9).
+name: url-shortener-redirect
+
+services:
+  redirect:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      LINK_SERVICE_URL: ${LINK_SERVICE_URL:-http://host.docker.internal:8000}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-token}
+      REDIS_HOST: redis
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: dev
+      RABBITMQ_PASSWORD: dev
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: dev
+      RABBITMQ_DEFAULT_PASS: dev
+    ports:
+      - "127.0.0.1:15672:15672" # management UI, login dev/dev
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

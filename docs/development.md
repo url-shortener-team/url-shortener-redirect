@@ -18,7 +18,23 @@
 
 Внешняя Go-зависимость одна — клиент Redis `github.com/redis/go-redis/v9`.
 
-## Запуск локально
+## Запуск в Docker Compose
+
+`compose.yaml` в корне собирает сервис и поднимает Redis и RabbitMQ
+(с панелью управления на http://localhost:15672, dev / dev):
+
+```bash
+docker compose up --build -d --wait
+curl http://localhost:8080/_/ready
+docker compose logs -f redirect
+docker compose down
+```
+
+Link Service в compose не входит: адрес задаётся `LINK_SERVICE_URL`
+(по умолчанию порт 8000 хоста), токен — `INTERNAL_SERVICE_TOKEN`
+(по умолчанию `dev-token`). Сквозное окружение со всеми сервисами — issue #9.
+
+## Запуск без Docker
 
 ```bash
 docker run -d --rm --name redis-dev -p 127.0.0.1:6379:6379 redis:8-alpine
