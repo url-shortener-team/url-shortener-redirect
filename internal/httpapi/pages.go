@@ -16,8 +16,13 @@ var (
 	messageTemplate  = template.Must(template.ParseFS(templateFS, "templates/layout.html", "templates/message.html"))
 )
 
-// contentSecurityPolicy allows only inline styles and same-origin form posts.
-const contentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+// contentSecurityPolicy allows only inline styles and form posts to http(s).
+//
+// form-action cannot be 'self' alone: Chrome and Safari also check the redirects
+// that follow a form submission, so the 302 from POST /{code}/unlock to the
+// original URL on another host would be blocked. Schemes http: and https: still
+// rule out javascript: and data: form targets.
+const contentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http: https:; base-uri 'none'; frame-ancestors 'none'"
 
 type pageData struct {
 	Title     string
