@@ -61,7 +61,12 @@ IP клиента — адрес TCP-соединения. `X-Forwarded-For` у�
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
   (короткий код не утекает целевому сайту через Referer).
 - HTML-страницы дополнительно: `Content-Security-Policy` (`default-src 'none'`,
-  только inline-стили и отправка форм на свой origin), `X-Frame-Options: DENY`.
+  только inline-стили, `form-action 'self' http: https:`), `X-Frame-Options: DENY`.
+  Ограничить `form-action` одним `'self'` нельзя: Chrome и Safari проверяют по
+  `form-action` и редирект после отправки формы, поэтому 302 из
+  `POST /{short_code}/unlock` на исходный URL другого хоста был бы заблокирован
+  (Firefox такие редиректы не проверяет). Схемы `http:`/`https:` по-прежнему
+  запрещают цели формы вида `javascript:` и `data:`.
 - Тексты страниц на русском, шаблоны — `internal/httpapi/templates/`.
 - Редирект всегда 302, не 301: 301 кэшируется браузером и обходит политику ссылки.
 

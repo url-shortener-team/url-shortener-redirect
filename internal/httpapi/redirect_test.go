@@ -273,6 +273,29 @@ func TestPasswordFormEscapesNothingUnsafe(t *testing.T) {
 	}
 }
 
+func TestPasswordFormCSPAllowsRedirectToOriginalURL(t *testing.T) {
+	// Chrome and Safari check form-action against the redirects that follow
+	// a form post too: after unlock the 302 leads to the original URL on any
+	// http(s) host, so form-action 'self' alone blocks it.
+	rr, _ := serve(t, &stubLink{decision: linkclient.Decision{Outcome: linkclient.PasswordRequired}}, http.MethodGet, "/Abc123")
+	csp := rr.Header().Get("Content-Security-Policy")
+	var formAction []string
+	for directive := range strings.SplitSeq(csp, ";") {
+		if fields := strings.Fields(directive); len(fields) > 0 && fields[0] == "form-action" {
+			formAction = fields[1:]
+		}
+	}
+	want := []string{"'self'", "http:", "https:"}
+	if strings.Join(formAction, " ") != strings.Join(want, " ") {
+		t.Fatalf("form-action %q, want %q (CSP %q)", formAction, want, csp)
+	}
+	for _, directive := range []string{"default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, directive) {
+			t.Fatalf("CSP %q lost %q", csp, directive)
+		}
+	}
+}
+
 // TestNoCacheRevocationAppliesImmediately covers spec 11.8 ("a stale cache
 // must not allow a transition by a revoked/expired link") for Redirect
 // Service: it keeps no cache, every request asks Link Service.
