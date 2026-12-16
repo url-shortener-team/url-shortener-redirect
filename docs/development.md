@@ -42,7 +42,10 @@ docker compose down
 
 Link Service в compose не входит: адрес задаётся `LINK_SERVICE_URL`
 (по умолчанию порт 8000 хоста), токен — `INTERNAL_SERVICE_TOKEN`
-(по умолчанию `dev-token`). Сквозное окружение со всеми сервисами — issue #9.
+(по умолчанию `dev-token`). Сквозное окружение со всеми сервисами, сквозные,
+браузерные и нагрузочные тесты — в репозитории
+[url-shortener-deploy](https://github.com/url-shortener-team/url-shortener-deploy),
+результаты — [performance.md](performance.md).
 
 ## Запуск без Docker
 
