@@ -9,6 +9,7 @@
 | [ci.md](ci.md) | Workflow, jobs, обязательные проверки, версии инструментов | Реализовано |
 | [versioning.md](versioning.md) | Версии по заголовку PR, теги, образ в GHCR | Реализовано |
 | [design.md](design.md) | Публичное поведение, служебные пути, логи и метрики | Реализовано |
+| [performance.md](performance.md) | Нагрузочный замер p95, стенд, сквозные проверки с Link Service | Замер 16.12.2026 |
 | [openapi.yaml](openapi.yaml) | OpenAPI 3.0 публичных и служебных endpoints | Реализовано, проверяется тестом |
 | [contracts/link-authorize.md](contracts/link-authorize.md) | Разрешение перехода, межсервисная аутентификация, rate limiting | Согласовано |
 | [contracts/visit-event.md](contracts/visit-event.md) | Формат и топология события RabbitMQ | Согласовано, реализовано |
