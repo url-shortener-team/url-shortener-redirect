@@ -132,6 +132,7 @@ func TestAuthorizeFailures(t *testing.T) {
 		{"validation error", http.StatusUnprocessableEntity, `{"code":"validation_error"}`, ErrUnavailable},
 		{"server error", http.StatusInternalServerError, `{"code":"internal_error"}`, ErrUnavailable},
 		{"unavailable", http.StatusServiceUnavailable, ``, ErrUnavailable},
+		{"authorize unavailable", http.StatusServiceUnavailable, `{"code":"authorize_unavailable","message":"x"}`, ErrUnavailable},
 		{"redirect is not followed", http.StatusFound, ``, ErrUnavailable},
 		{"200 not json", http.StatusOK, `<html>`, ErrUnavailable},
 		{"200 bad link id", http.StatusOK, `{"link_id":"42","original_url":"https://example.com"}`, ErrUnavailable},
